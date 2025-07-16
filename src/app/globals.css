@@ -1,26 +1,170 @@
+@import url('https://fonts.cdnfonts.com/css/w95fa');
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@source inline("bg-blue");
+
+@theme {
+  --color-red: red;
+  --color-darkred: darkred;
+  --color-green: green;
+  --color-lime: lime;
+  --color-darkgreen: darkgreen;
+  --color-blue: blue;
+  --color-darkblue: darkblue;
+  --color-yellow: yellow;
+  --color-darkyellow: #a8a800;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+
+* {
+  font-family: 'W95FA', sans-serif;
+  user-select: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+.monospace * {
+  font-family: 'Courier New', Courier, monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #777777;
+  padding: 1em;
+}
+
+img {
+  /* Nearest neighbor scaling */
+  image-rendering: pixelated;
+  image-rendering: -moz-crisp-edges;
+
+  /* fit content */
+  max-width: 100%;
+  height: auto;
+}
+
+.btn {
+  border: 2px outset black;
+  padding: 10px 20px;
+  cursor: pointer;
+}
+
+.btn.selected {
+  border: 2px inset black !important;
+  pointer-events: none;
+}
+
+.btn:hover {
+  background-color: #888888;
+}
+
+.btn:active {
+  background-color: darkgray;
+  border: 2px inset black;
+}
+
+.scrn {
+  background-color: black;
+  border: 2px inset black;
+}
+
+.slider {
+  display: flex;
+  cursor: pointer;
+}
+
+.slider-track {
+  position: relative;
+  width: 4px;
+  height: 100%;
+  background: #eee;
+  border-radius: 6px;
+  border: 2px inset black;
+}
+
+.slider-knob {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 28px;
+  height: 16px;
+  background: #777777;
+  cursor: grab;
+  border: 2px outset black;
+}
+
+.slider-knob:hover {
+  background: #888888;
+}
+
+.slider.active, .slider.active .slider-knob {
+  cursor: grabbing !important;
+}
+
+.status-matrix {
+  display: grid;
+}
+
+@keyframes status-cell-blink {
+  0% { background-color: white; }
+  50% { background-color: var(--status-color); }
+  100% { background-color: white; }
+}
+
+.status-cell {
+  width: 70px;
+  height: 70px;
+  background-color: white;
+  border: 2px inset black;
+  
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 2ch;
+}
+
+.status-cell.warning,
+.status-cell.error {
+  animation: status-cell-blink 1s infinite;
+  animation-timing-function: step-start;
+}
+
+.status-cell.success {
+  background-color: lime;
+}
+.status-cell.warning {
+  --status-color: var(--color-yellow);
+}
+.status-cell.error {
+  --status-color: var(--color-red);
+}
+
+.checkbox-container {
+  display: flex;
+  align-items: center;
+}
+
+.checkbox {
+  width: 16px;
+  height: 16px;
+  background-color: white;
+  border: 2px inset black;
+  position: relative;
+  cursor: pointer;
+}
+
+.checkbox-label {
+  cursor: pointer;
+}
+
+.checkmark {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  bottom: 2px;
+  right: 2px;
+  background-color: black;
+}
+
+.inset-panel {
+  border: 2px inset black;
+  padding: 1em;
 }
