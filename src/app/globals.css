@@ -60,6 +60,19 @@ img {
   border: 2px inset black;
 }
 
+.btn.btn-left {
+  border-right: none;
+}
+
+.btn.btn-right {
+  border-left: none;
+}
+
+.btn.narrow {
+  padding: 2px 10px;
+  height: 40px;
+}
+
 .scrn {
   background-color: black;
   border: 2px inset black;

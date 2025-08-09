@@ -6,6 +6,7 @@ import RodIndicator from "@/components/rod-indicator";
 import SGControls from "@/components/sg-controls";
 import Slider from "@/components/slider";
 import StatusMatrix from "@/components/status-matrix";
+import Switch from "@/components/switch";
 import { useState } from "react";
 
 export default function Home() {
@@ -137,31 +138,115 @@ export default function Home() {
               </div>
               <button className="btn w-full text-darkred mt-4 font-bold text-xl">SCRAM</button>
             </div>
-            <div className="inset-panel p-4 ml-4 grid grid-cols-4 gap-2">
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
-              <button className="btn w-full">Btn 0</button>
-              <button className="btn w-full">Btn 1</button>
-              <button className="btn w-full">Btn 2</button>
-              <button className="btn w-full">Btn 3</button>
+            <div className="inset-panel p-4 ml-4 flex gap-6">
+              <div className="flex flex-col">
+                <p>PCP-1</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PCP-2</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PCP-3</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PCP-4</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">ACP</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+              </div>
+              <div className="flex flex-col">
+                <p>LCV-1</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-2</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-3</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-4</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PDV</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+              </div>
+              <div className="flex flex-col">
+                <p>LCV-1</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-2</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-3</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-4</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PDV</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+              </div>
+              <div className="flex flex-col">
+                <p>LCV-1</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-2</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-3</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">LCV-4</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+                <p className="mt-2">PDV</p>
+                <Switch
+                  active={true}
+                  onChange={(active) => console.log(active)}
+                />
+              </div>
             </div>
           </div>
           <div className="mt-4 flex h-80">
