@@ -1,0 +1,17 @@
+Goals of the simulation:
+- Be fun
+- Feel real without necessarily being accurate
+- Help understand how nuclear power plants work
+
+Components:
+
+- Reactor
+- Steam generators
+- Turbine / Generator / Condenser group
+- Cooling circuit
+- Fluid pipe / loop
+
+Thermodynamic simulation:
+- No variable pressure
+- Fluid loops have a flow rate defined by pumps and valves (cut valve = 0 flow rate)
+- 
