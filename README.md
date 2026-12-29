@@ -49,7 +49,7 @@ Run at full power, press **SCRAM**, and speed up the clock. Xenon keeps building
 
 ### Survive a blackout
 
-In the **Blackout** scenario, the grid fails at full power and the diesel generator is not lined up. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool.
+In the **Blackout** scenario, the grid fails at full power and the diesel generator is off. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool.
 
 ![Station blackout: pumps stopped, steam generators venting](screenshots/blackout.png)
 

@@ -10,17 +10,15 @@ type Item = {
   /** First line of the tooltip, instead of the full name. */
   title?: string;
   help: string;
-  /** Idles until needed, so having no power is not a fault. */
-  standby?: boolean;
   /** Actual state of a valve that can also open by itself. */
   venting?: boolean;
 } & ({ pump: Pump; valve?: undefined } | { valve: Valve; pump?: undefined });
 
 /** Lamp shows what the machine really does, the switch what was asked of it. */
-function lamp({ pump, valve, standby, venting }: Item) {
+function lamp({ pump, valve, venting }: Item) {
   if (venting !== undefined) return venting ? { color: "lime", text: "Open" } : { color: "black", text: "Closed" };
   if (pump?.fault) return { color: "red", text: `Under repair, ${Math.ceil(pump.fault)} s left` };
-  if (pump?.on && !pump.powered && !standby) return { color: "red", text: "No power" };
+  if (pump?.on && !pump.powered) return { color: "red", text: "No power" };
   const value = pump ? pump.speed : valve.position;
   const wanted = pump ? pump.on : valve.open;
   if (value > 0.95) return { color: "lime", text: pump ? "Running" : "Open" };
@@ -49,7 +47,7 @@ export default function SwitchPanel({ plant, act }: Props) {
     [
       ...feedPumps.map((pump, i) => ({ name: `FWP-${i + 1}`, pump, help: "Returns condensed water to the steam generators. Covers 60% of full power." })),
       ...cooling.pumps.map((pump, i) => ({ name: `CWP-${i + 1}`, pump, help: "Moves cooling water between condenser and cooling tower." })),
-      { name: "EDG", pump: plant.diesel, standby: true, help: "While on, it starts by itself when the grid is lost." },
+      { name: "EDG", pump: plant.diesel, help: "Powers ACP and AFP when the grid is lost. Has no effect while the grid is available." },
     ],
   ];
 

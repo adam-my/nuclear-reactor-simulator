@@ -55,7 +55,7 @@ export type Sample = {
 export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
   { id: "standby", label: "Startup", help: "Hot, shut down plant. Bring it to power and connect it to the grid." },
   { id: "power", label: "Full power", help: "Plant running at 100%. Follow the grid demand." },
-  { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is not lined up. Keep the core cool." },
+  { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is off. Keep the core cool." },
 ];
 
 /** MW the grid wants at a given plant time. One second is one minute on the plant clock. */
@@ -76,8 +76,7 @@ export class Plant {
   dumpValve = new Valve(true);
   /** Open = held open by the operator. Closed = automatic, opens only when the steam gets too hot. */
   reliefValve = new Valve(false);
-  /** Standby diesel. Switch on = starts by itself when the grid is lost. */
-  diesel = new Pump(true, 3, 10);
+  diesel = new Pump(false, 3, 10);
 
   hotLeg = 600;
   coldLeg = 565;
@@ -111,7 +110,6 @@ export class Plant {
     const running = scenario !== "standby";
     this.reactor = new Reactor(running ? [0.3, 0.3, 0.3, 0] : [1, 1, 1, 0]);
     this.sgs = [0, 1, 2, 3].map(() => new SteamGenerator(true));
-    this.diesel.speed = 0;
 
     if (running) {
       this.turbine.demand = this.turbine.governor = 1;
@@ -124,7 +122,6 @@ export class Plant {
     }
 
     if (scenario === "blackout") {
-      this.diesel.on = false;
       this.scheduledBlackout = 5;
       this.write("info", "Storm warning: grid operator reports unstable lines.");
     } else {
@@ -344,8 +341,8 @@ export class Plant {
 
     const main = this.gridAvailable;
     const wasRunning = this.diesel.running;
-    this.diesel.step(dt, !main);
-    if (!wasRunning && this.diesel.running) this.write("info", "Diesel generator running: ACP and AFP have power.");
+    this.diesel.step(dt, true);
+    if (!wasRunning && this.diesel.running) this.write("info", main ? "Diesel generator running on standby." : "Diesel generator running: ACP and AFP have power.");
     for (const sg of this.sgs) sg.pump.step(dt, main);
     for (const p of [...this.feedPumps, ...this.cooling.pumps]) p.step(dt, main);
     this.auxCoolantPump.step(dt, this.backupAvailable);
@@ -470,7 +467,7 @@ export class Plant {
     return [
       cell("POWER OUTPUT", online, "success", "The generator is feeding the grid."),
       cell("NO GRID", !this.gridAvailable, "error", "The outside grid is gone. Main pumps have no power."),
-      cell("BACKUP POWER", this.diesel.running, "warning", "The diesel is powering ACP and AFP."),
+      cell("BACKUP POWER", !this.gridAvailable && this.diesel.running, "warning", "The diesel is powering ACP and AFP."),
       cell("POWER LOST", !this.backupAvailable, "error", "No grid and no diesel: no pump can run. Switch EDG on."),
 
       cell("REACTOR OPERAT", critical, "success", "The chain reaction is running at power."),
