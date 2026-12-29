@@ -15,7 +15,7 @@ const MODES: { id: Mode; label: string; help: string }[] = [
   { id: "rods", label: "Rod map", help: "Which assemblies hold control rods and how deep they are." },
 ];
 
-const RADIUS = 7;
+const RADIUS = Math.sqrt(74); // in assemblies, gives the 241 fuel assemblies of the EPR
 const SLICE = generateSlice(RADIUS);
 
 // Rod sites on every other assembly, arranged in rings of alternating banks.

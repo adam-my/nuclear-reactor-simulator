@@ -1,20 +1,31 @@
+import {
+  COLD_SIDE_CAPACITY, CORE_INLET, FEED_HEATING, LATENT, LOOPS, NO_LOAD_TEMP, RATED_STEAM, STEAM_PRESSURE, STEAM_TEMP,
+  TUBE_CONDUCTANCE,
+} from "./epr";
 import { Pump, Valve } from "./fluid";
+import { saturationPressure, saturationTemp, STEAM_TABLE_MAX_TEMP } from "./steam-tables";
 import { clamp } from "./util";
 
-export const NOMINAL_STEAM = 400; // kg/s per steam generator
-export const TOTAL_STEAM = 4 * NOMINAL_STEAM;
-export const STEAM_TEMP = 553.15; // K at rated load
-const FULL_MASS = 35000; // kg of water at 100% level
-const TUBE_CONDUCTANCE = 29.45; // MW/K
-const PRIMARY_CAPACITY = 50; // MJ/K, primary water in the loop
-const SHELL_CAPACITY = 60; // MJ/K, secondary water and metal
-const LATENT = 1.5; // MJ/kg to turn water into steam
-const FEED_HEATING = 0.375; // MJ/kg to warm the feedwater up
+export const TOTAL_STEAM = RATED_STEAM; // kg/s
+export const NOMINAL_STEAM = TOTAL_STEAM / LOOPS; // kg/s per steam generator
+/**
+ * Water at 100% level, kg. Assumption: 80 t at the normal level, which takes longer than the
+ * 30 minutes to boil dry without any feedwater that the EPR is designed for.
+ */
+const FULL_MASS = 160000;
+const PRIMARY_CAPACITY = COLD_SIDE_CAPACITY / LOOPS; // MJ/K, primary water in the loop
+/** Below this level the alarm sounds. */
+export const LOW_LEVEL = 0.4;
+/** Reactor trip. Leaves enough water for more than 30 minutes of decay heat, see FULL_MASS. */
+export const TRIP_LEVEL = 0.3;
+const SHELL_CAPACITY = 440; // MJ/K, 80 t of water at 5.5 kJ/(kg K)
 /** Useful heat content of steam relative to feedwater. */
 export const STEAM_ENERGY = LATENT + FEED_HEATING;
 
-export const DUMP_TEMP = 557; // steam dump starts opening
-export const RELIEF_TEMP = 562; // relief valves start lifting by themselves
+export const DUMP_TEMP = NO_LOAD_TEMP; // steam dump starts opening
+// Assumption: the relief valves work between the no-load pressure of 87 bar and the design pressure of 100 bar.
+export const RELIEF_TEMP = saturationTemp(95); // relief valves start lifting by themselves
+const RELIEF_FULL_TEMP = saturationTemp(100);
 const MANUAL_RELIEF = 0.1; // of rated steam flow, when opened by hand
 
 /** Steam generator plus the reactor coolant loop that feeds it. */
@@ -23,7 +34,7 @@ export class SteamGenerator {
   feedValve: Valve;
   steamValve: Valve;
 
-  coldLeg = 565;
+  coldLeg = CORE_INLET;
   temp = STEAM_TEMP;
   /** Water level, 0..1. Normal is 0.5. */
   level = 0.5;
@@ -42,9 +53,14 @@ export class SteamGenerator {
     this.steamValve = new Valve(true);
   }
 
+  /** Steam pressure, bar. */
+  get pressure() {
+    return saturationPressure(Math.min(this.temp, STEAM_TABLE_MAX_TEMP));
+  }
+
   /** How hard the steam pushes, relative to rated conditions. */
   get drive() {
-    return this.level > 0.001 ? Math.pow(this.temp / STEAM_TEMP, 9) : 0;
+    return this.level > 0.001 ? this.pressure / STEAM_PRESSURE : 0;
   }
 
   /** Water the automatic level controller is asking for, kg/s. */
@@ -69,7 +85,7 @@ export class SteamGenerator {
     this.steamFlow = steamOut;
     this.feedFlow = feedIn;
     this.reliefFlow = this.level > 0.001
-      ? NOMINAL_STEAM * Math.max(0.8 * clamp((this.temp - RELIEF_TEMP) / 6), MANUAL_RELIEF * relief * this.drive)
+      ? NOMINAL_STEAM * Math.max(0.8 * clamp((this.temp - RELIEF_TEMP) / (RELIEF_FULL_TEMP - RELIEF_TEMP)), MANUAL_RELIEF * relief * this.drive)
       : 0;
 
     const boiled = this.steamFlow + this.reliefFlow;

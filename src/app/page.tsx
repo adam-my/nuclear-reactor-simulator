@@ -6,6 +6,7 @@ import FlowDiagram from "@/components/displays/flow-diagram";
 import Grid from "@/components/displays/grid";
 import Guide from "@/components/displays/guide";
 import Overview from "@/components/displays/overview";
+import Primary from "@/components/displays/primary";
 import ReactivityBalance from "@/components/displays/reactivity";
 import Trends from "@/components/displays/trends";
 import EventLog from "@/components/event-log";
@@ -16,7 +17,8 @@ import SwitchPanel from "@/components/switch-panel";
 import Tooltip from "@/components/tooltip";
 import TurbinePanel from "@/components/turbine-panel";
 import { formatClock, SCENARIOS } from "@/simulation/plant";
-import { RATED_THERMAL, ROD_GROUPS } from "@/simulation/reactor";
+import { RATED_THERMAL } from "@/simulation/epr";
+import { ROD_GROUPS } from "@/simulation/reactor";
 import { useSimulation } from "@/simulation/use-simulation";
 import { useState } from "react";
 
@@ -24,6 +26,7 @@ const DISPLAYS = [
   { label: "Guide", component: Guide },
   { label: "Overview", component: Overview },
   { label: "Flow", component: FlowDiagram },
+  { label: "Primary", component: Primary },
   { label: "Trends", component: Trends },
   { label: "Reactivity", component: ReactivityBalance },
   { label: "Grid", component: Grid },

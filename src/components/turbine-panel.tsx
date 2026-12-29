@@ -1,7 +1,14 @@
-import { Plant } from "@/simulation/plant";
+import { BoronMode, Plant } from "@/simulation/plant";
+import { SYNC_RPM } from "@/simulation/turbine";
 import { Act } from "@/simulation/use-simulation";
 import Checkbox from "./checkbox";
 import Slider from "./slider";
+
+const BORON_MODES: { id: BoronMode; label: string; help: string }[] = [
+  { id: "dilute", label: "Dilute", help: "Replace primary water with pure water. Less boron absorbs fewer neutrons, so power rises. Keeps going until you press Hold." },
+  { id: "hold", label: "Hold", help: "Keep the boron concentration as it is." },
+  { id: "borate", label: "Borate", help: "Add boric acid. More boron absorbs more neutrons, so power falls. Keeps going until you press Hold." },
+];
 
 type Props = {
   plant: Plant;
@@ -42,7 +49,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         <div className="flex gap-1">
           <button
             className="btn narrow"
-            data-tip="Connect the generator to the grid. Needs 3000 rpm and matching phase, see the Grid tab."
+            data-tip={`Connect the generator to the grid. Needs ${SYNC_RPM} rpm and matching phase, see the Grid tab.`}
             disabled={turbine.breaker}
             onClick={() => act((p) => p.connectGrid())}
           >
@@ -58,7 +65,19 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
           </button>
         </div>
       </div>
-      <div className="inset-panel !p-2 w-52 flex flex-col justify-between text-sm">
+      <div className="inset-panel !p-2 flex flex-col gap-1">
+        <p className="flex justify-between" data-tip="Boron in the primary water absorbs neutrons evenly across the core. Use it for slow changes such as xenon, and the rods for quick ones.">
+          <span>Boron</span><span>{Math.round(plant.reactor.boron)} ppm</span>
+        </p>
+        <div className="flex gap-1">
+          {BORON_MODES.map((m) => (
+            <button key={m.id} data-tip={m.help} className={`btn narrow ${plant.boronMode === m.id ? "selected" : ""}`} onClick={() => act((p) => { p.boronMode = m.id; })}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="inset-panel !p-2 w-40 flex flex-col justify-between text-sm">
         <div data-tip="SCRAM automatically when a safety limit is crossed. Turn it off at your own risk.">
           <Checkbox label="Auto protection" checked={plant.autoProtection} onChange={(on) => act((p) => { p.autoProtection = on; })} />
         </div>

@@ -1,27 +1,44 @@
 import { CoolingCircuit } from "./cooling";
+import {
+  BYPASS_CAPACITY, CORE_INLET, CORE_OUTLET, HOT_SIDE_CAPACITY, LOOPS, PRIMARY_FLOW, RATED_ELECTRIC, RATED_THERMAL,
+} from "./epr";
 import { Pump, Valve } from "./fluid";
-import { COOLANT_BOILING, FUEL_DAMAGE_TEMP, Reactor, ROD_GROUPS, SAFETY_BANK } from "./reactor";
-import { DUMP_TEMP, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM } from "./steam-generator";
-import { OVERSPEED_RPM, PHASE_LIMIT, PHASE_WARNING, RATED_ELECTRIC, SYNC_RPM, Turbine } from "./turbine";
+import { loopMass, Pressurizer } from "./pressurizer";
+import { FUEL_DAMAGE_TEMP, Reactor, ROD_GROUPS, SAFETY_BANK, SLOW_TIME } from "./reactor";
+import {
+  DUMP_TEMP, LOW_LEVEL, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM, TRIP_LEVEL,
+} from "./steam-generator";
+import { OVERSPEED_RPM, PHASE_LIMIT, PHASE_WARNING, SYNC_RPM, Turbine } from "./turbine";
 import { clamp, sum } from "./util";
 
 const STEP = 0.05; // integration step, s
-const LOOP_FLOW = 21.43; // MW/K carried by one loop at full flow
-const CORE_COOLANT_CAPACITY = 60; // MJ/K
+const LOOP_FLOW = PRIMARY_FLOW / LOOPS; // MW/K carried by one loop at full flow
 const NATURAL_CIRCULATION = 0.04; // flow left with every pump stopped
 const AUX_COOLANT_FLOW = 0.08;
 const FEED_PUMP_CAPACITY = 0.6 * TOTAL_STEAM; // kg/s each
 const AUX_FEED_CAPACITY = 0.06 * TOTAL_STEAM; // kg/s
-const DUMP_CAPACITY = 0.45; // of rated steam flow
 const REPAIR_TIME = 90;
 const GRID_OUTAGE = 120;
 const HISTORY_LENGTH = 400;
+
+// Reactor trip on primary pressure, bar. IAEA PCTRAN generic PWR (TCS-68, appendix A.1).
+const HIGH_PRESSURE_TRIP = 165.7;
+const LOW_PRESSURE_TRIP = 132.2;
+
+// Chemical and volume control. Assumptions, no published EPR values found.
+const DILUTION_FLOW = 5; // kg/s of pure water
+const BORATION_FLOW = 1.25; // kg/s of boric acid
+const BORIC_ACID = 7000; // ppm of boron in 4% boric acid
 
 const ALARM_MESSAGES: Record<string, string> = {
   "LANG HIGH": "Load angle high: output is far from demand.",
   "SG LEVEL LOW": "Steam generator level low.",
   "STEAM RELIEF": "Steam relief valves open.",
   "COOLANT HOT": "Core outlet temperature high.",
+  "CORE DRY": "Core uncovered: the fuel is no longer cooled.",
+  "PRIM PRESS": "Primary pressure out of range.",
+  "PZR LEVEL": "Pressurizer level out of range.",
+  "PZR SAFETY VLV": "Pressurizer safety valves open: primary water is being lost.",
   "POWER LOST": "Station blackout: no power for any pump.",
   "FLOW LOW": "Core coolant flow low.",
   "REACT HIGH": "Reactor power above rated.",
@@ -50,6 +67,8 @@ export type Sample = {
   steam: number;
   rods: number;
   xenon: number;
+  pressure: number;
+  boron: number;
 };
 
 export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
@@ -60,7 +79,7 @@ export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
 
 /** MW the grid wants at a given plant time. One second is one minute on the plant clock. */
 export function gridDemand(t: number) {
-  return 740 + 220 * Math.sin((2 * Math.PI * (t - 100)) / 1440) + 40 * Math.sin(t / 61);
+  return RATED_ELECTRIC * (0.71 + 0.21 * Math.sin((2 * Math.PI * (t - 100)) / 1440) + 0.04 * Math.sin(t / 61));
 }
 
 export class Plant {
@@ -78,14 +97,15 @@ export class Plant {
   reliefValve = new Valve(false);
   diesel = new Pump(false, 3, 10);
 
-  hotLeg = 600;
-  coldLeg = 565;
+  pressurizer: Pressurizer;
+
+  hotLeg = CORE_OUTLET;
+  coldLeg = CORE_INLET;
   coreFlow = 1;
   dumpFlow = 0;
 
   /** Seconds until the grid returns, 0 = grid available. */
   gridFault = 0;
-  /** Not exposed in the interface yet. */
   boronMode: BoronMode = "hold";
   linkedRods = true;
   autoProtection = true;
@@ -121,6 +141,8 @@ export class Plant {
       this.cooling.condenserTemp = this.cooling.basinTemp = this.cooling.ambient;
     }
 
+    this.pressurizer = new Pressurizer(this.hotLeg, this.coldLeg);
+
     if (scenario === "blackout") {
       this.scheduledBlackout = 5;
       this.write("info", "Storm warning: grid operator reports unstable lines.");
@@ -141,6 +163,16 @@ export class Plant {
 
   get coolantTemp() {
     return (this.hotLeg + this.coldLeg) / 2;
+  }
+
+  /** Temperature at which the primary water boils at the current pressure, K. */
+  get boilingTemp() {
+    return this.pressurizer.boilingTemp;
+  }
+
+  /** Part of the core that has lost its water, 0..1. */
+  get coreUncovered() {
+    return this.pressurizer.uncovered(this.hotLeg, this.loopTemp);
   }
 
   get demand() {
@@ -279,19 +311,17 @@ export class Plant {
     this.coreFlow = Math.min(1, totalFlow / 4);
     this.coldLeg = sum(sgs.map((sg) => sg.flow * sg.coldLeg)) / totalFlow;
 
-    if (this.boronMode === "borate") reactor.boron += 2 * dt;
-    if (this.boronMode === "dilute") reactor.boron -= dt;
-    reactor.boron = clamp(reactor.boron, 0, 2500);
+    this.stepBoron(dt);
 
-    const coreHeat = reactor.step(dt, this.coolantTemp, this.hotLeg, this.coreFlow);
-    this.hotLeg += ((coreHeat - totalFlow * LOOP_FLOW * (this.hotLeg - this.coldLeg)) / CORE_COOLANT_CAPACITY) * dt;
+    const coreHeat = reactor.step(dt, this.coolantTemp, this.coreUncovered, this.coreFlow);
+    this.hotLeg += ((coreHeat - totalFlow * LOOP_FLOW * (this.hotLeg - this.coldLeg)) / HOT_SIDE_CAPACITY) * dt;
 
     turbine.stepGovernor(dt);
     this.dumpValve.step(dt);
     this.reliefValve.step(dt);
     const turbineDraw = sgs.map((sg) => NOMINAL_STEAM * turbine.governor * sg.steamValve.position * sg.drive);
     const dumpDraw = sgs.map((sg) => cooling.available
-      ? NOMINAL_STEAM * DUMP_CAPACITY * this.dumpValve.position * sg.steamValve.position
+      ? NOMINAL_STEAM * BYPASS_CAPACITY * this.dumpValve.position * sg.steamValve.position
         * clamp((sg.temp - DUMP_TEMP) / 5) * Math.min(1, sg.drive)
       : 0);
     this.dumpFlow = sum(dumpDraw);
@@ -310,6 +340,15 @@ export class Plant {
       this.travel.feed[i] += (sg.feedFlow / NOMINAL_STEAM) * dt;
     });
 
+    const boilingHeat = this.pressurizer.step(dt, {
+      hot: this.hotLeg,
+      cold: this.loopTemp,
+      flow: this.coreFlow,
+      heaterPower: this.gridAvailable,
+      chargingPower: this.backupAvailable,
+    });
+    this.hotLeg -= boilingHeat / HOT_SIDE_CAPACITY;
+
     const turbineSteam = sum(turbineDraw);
     turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.demand);
     cooling.step(dt, (turbineSteam + this.dumpFlow) * STEAM_ENERGY - turbine.shaftPower);
@@ -327,6 +366,19 @@ export class Plant {
       turbine.electricPower = 0;
       this.write("error", "Core geometry lost. Containment sealed. Go home.");
     }
+  }
+
+  /** Mean temperature on the cold side of the loops, K. Unlike coldLeg it also counts loops that stand still. */
+  private get loopTemp() {
+    return sum(this.sgs.map((sg) => sg.coldLeg)) / this.sgs.length;
+  }
+
+  /** Charging replaces primary water with pure water or boric acid, so the change slows down as it nears the goal. */
+  private stepBoron(dt: number) {
+    if (this.boronMode === "hold" || !this.backupAvailable) return;
+    const [flow, target] = this.boronMode === "borate" ? [BORATION_FLOW, BORIC_ACID] : [DILUTION_FLOW, 0];
+    const exchanged = (flow / loopMass(this.hotLeg, this.loopTemp)) * SLOW_TIME * dt;
+    this.reactor.boron = clamp(this.reactor.boron + (target - this.reactor.boron) * exchanged, 0, 2500);
   }
 
   private stepElectrical(dt: number) {
@@ -362,9 +414,11 @@ export class Plant {
     const r = this.reactor;
     if (r.neutrons > 1.15) return "neutron power above 115%";
     if (r.neutrons > 1e-3 && r.neutrons < 0.15 && r.growthRate > 1 / 6) return "power rising too fast (period < 6 s)";
-    if (this.hotLeg > COOLANT_BOILING - 5) return "coolant close to boiling";
+    if (this.hotLeg > this.boilingTemp - 5) return "coolant close to boiling";
+    if (this.pressurizer.pressure > HIGH_PRESSURE_TRIP) return "primary pressure high";
+    if (r.neutrons > 0.1 && this.pressurizer.pressure < LOW_PRESSURE_TRIP) return "primary pressure low";
     if (r.neutrons > 0.15 && this.coreFlow < 0.85 * r.neutrons) return "coolant flow too low for this power";
-    if (this.sgs.some((sg) => sg.level < 0.15)) return "steam generator level low";
+    if (this.sgs.some((sg) => sg.level < TRIP_LEVEL)) return "steam generator level low";
     if (this.turbine.tripped && r.neutrons > 0.5) return "turbine trip above 50% power";
     return null;
   }
@@ -372,8 +426,8 @@ export class Plant {
   private turbineTripCondition(): string | null {
     if (this.turbine.rpm > OVERSPEED_RPM) return "overspeed";
     if (!this.cooling.available) return "condenser vacuum lost";
-    if (this.turbine.breaker && this.turbine.electricPower < -25) return "reverse power, generator acting as a motor";
-    if (this.turbine.breaker && this.sgs.every((sg) => sg.temp < 525)) return "steam too cold";
+    if (this.turbine.breaker && this.turbine.electricPower < -40) return "reverse power, generator acting as a motor";
+    if (this.turbine.breaker && this.sgs.every((sg) => sg.temp < 538)) return "steam too cold";
     return null;
   }
 
@@ -449,6 +503,8 @@ export class Plant {
       steam: sum(this.sgs.map((sg) => sg.temp)) / 4,
       rods: this.reactor.reactivity.rods,
       xenon: this.reactor.reactivity.xenon,
+      pressure: this.pressurizer.pressure,
+      boron: this.reactor.boron,
     });
     if (this.history.length > HISTORY_LENGTH) this.history.shift();
   }
@@ -456,6 +512,7 @@ export class Plant {
   alarms(): Alarm[] {
     const r = this.reactor;
     const t = this.turbine;
+    const z = this.pressurizer;
     const online = t.breaker && this.electricPower > 0;
     // Only a lead can grow until the generator breaks away, a lag stays small.
     const angleRate = t.breaker && t.phase > 0 ? t.phaseRate : 0;
@@ -477,7 +534,7 @@ export class Plant {
 
       cell("REACT INCR", r.growthRate > 0.004, "warning", "Reactor power is increasing. Blinks when the period is below 15 s.", r.growthRate < 1 / 15),
       cell("REACT DECR", r.neutrons > 1e-3 && r.growthRate < -0.004, "warning", "Reactor power is decreasing.", true),
-      cell("REACT HIGH", r.neutrons > 1.04, "error", "Power is above the rated 3000 MWth."),
+      cell("REACT HIGH", r.neutrons > 1.04, "error", `Power is above the rated ${RATED_THERMAL} MWth.`),
       cell("FLOW LOW", this.coreFlow < 0.7, "error", "Coolant is moving too slowly through the core."),
 
       cell("RODS ZERO", groups.every((p) => p < 0.01), "warning", "Rods fully withdrawn: no control margin left.", true),
@@ -485,10 +542,15 @@ export class Plant {
       cell("RODS MOVING", r.rodsMoving, "warning", "Rods are travelling to their target.", true),
       cell("RODS FAIL", r.stuck !== null, "error", "A rod is stuck and ignores commands."),
 
-      cell("SG LEVEL LOW", this.sgs.some((sg) => sg.level < 0.3), "error", "A steam generator is running dry. Check feedwater."),
-      cell("STEAM RELIEF", this.sgs.some((sg) => sg.reliefFlow > 1), "warning", `Steam is vented outside, because it is above ${RELIEF_TEMP} K or SRV is held open. This uses up water.`),
-      cell("COOLANT HOT", this.hotLeg > COOLANT_BOILING - 10, "error", `Coolant boils at ${COOLANT_BOILING} K and then stops cooling the fuel.`),
+      cell("SG LEVEL LOW", this.sgs.some((sg) => sg.level < LOW_LEVEL), "error", "A steam generator is running dry. Check feedwater."),
+      cell("STEAM RELIEF", this.sgs.some((sg) => sg.reliefFlow > 1), "warning", `Steam is vented outside, because it is above ${Math.round(RELIEF_TEMP)} K or SRV is held open. This uses up water.`),
+      cell("COOLANT HOT", this.hotLeg > this.boilingTemp - 10, "error", `At this pressure the coolant boils at ${Math.round(this.boilingTemp)} K.`),
       cell("XENON HIGH", r.xenon > 1.3, "warning", "Xenon is absorbing neutrons. It fades with time.", true),
+
+      cell("PRIM PRESS", z.pressure > 160 || z.pressure < 138, "error", `Primary pressure should stay between 138 and 160 bar. The reactor trips above ${HIGH_PRESSURE_TRIP} and below ${LOW_PRESSURE_TRIP} bar.`),
+      cell("PZR LEVEL", z.level < 0.2 || z.level > 0.8, "warning", "The pressurizer should be between 20% and 80% full."),
+      cell("PZR SAFETY VLV", z.safetyFlow > 0, "error", "The primary circuit is over its pressure limit and loses water through the pressurizer safety valves."),
+      cell("CORE DRY", this.coreUncovered > 0, "error", "So much primary water is lost that the fuel sticks out of it and overheats."),
 
       cell("TURBINE TRIP", t.tripped, "error", "The turbine shut itself off. Fix the cause, then press Reset trips."),
       cell("PUMP FAULT", this.pumps().some(({ pump }) => pump.fault > 0), "error", "A pump is under repair."),

@@ -1,12 +1,11 @@
+import { MEAN_COOLANT, RATED_THERMAL, ROD_SPEED } from "./epr";
 import { approach, clamp, sum } from "./util";
 
-export const RATED_THERMAL = 3000; // MW
-
 /**
- * Xenon, iodine and long-term effects take hours in reality. One simulated
+ * Xenon, iodine, boron and long-term effects take hours in reality. One simulated
  * second counts as a minute on the plant clock for these slow processes.
  */
-const SLOW_TIME = 60;
+export const SLOW_TIME = 60;
 
 export const ROD_GROUPS = ["CR-G1", "CR-G2", "CR-G3", "CR-X"] as const;
 /** Index of the safety bank, which is only used by SCRAM. */
@@ -14,30 +13,34 @@ export const SAFETY_BANK = 3;
 
 /** Reactivity worth of each fully inserted bank, pcm. */
 const ROD_WORTH = [1500, 1500, 1500, 3500];
-const ROD_SPEED = 0.01; // fraction of travel per second
 const SCRAM_SPEED = 0.4;
 
 const BETA = 650; // delayed neutron fraction, pcm
 const LAMBDA = 0.08; // delayed neutron precursor decay, 1/s
 const SOURCE = 7e-6; // neutron source, keeps a shut down core faintly alive
 
-const FUEL_HEAT_CAPACITY = 35; // MJ/K
-const FUEL_CONDUCTANCE = 7.14; // MW/K at full flow
+/**
+ * 241 assemblies of 265 rods with 4.2 m of fuel [IAEA-TECDOC-1391] hold about 147 t of UO2
+ * (pellets of 8.2 mm and 10.4 g/cm3 assumed), at 0.312 kJ/(kg K) at 1000 K [IAEA-TECDOC-1496].
+ */
+const FUEL_HEAT_CAPACITY = 147 * 0.312; // MJ/K
+/** How much hotter than the coolant the fuel is at rated power, K. */
+const FUEL_RISE = 420;
+const FUEL_CONDUCTANCE = RATED_THERMAL / FUEL_RISE; // MW/K at full flow
 
 const DOPPLER = -2.5; // pcm/K of fuel temperature
 const MODERATOR = -20; // pcm/K of coolant temperature
 const XENON = -1500; // pcm at full power equilibrium
 const BORON = -7; // pcm/ppm
 
-const NOMINAL_BORON = 1000;
-const REF_FUEL = 1002.7;
-const REF_COOLANT = 582.5;
+export const NOMINAL_BORON = 1000;
+const REF_COOLANT = MEAN_COOLANT;
+const REF_FUEL = REF_COOLANT + FUEL_RISE;
 /** Built-in excess reactivity such that the core is critical at full power with rods at 30%. */
 const EXCESS = -XENON + 4500 * rodCurve(0.3);
 
 export const FUEL_DAMAGE_TEMP = 1500; // K
 const FUEL_MELT_TEMP = 2800; // K
-export const COOLANT_BOILING = 618; // K
 
 const I_DECAY = 2.9e-5 * SLOW_TIME;
 const XE_DECAY = 2.1e-5 * SLOW_TIME;
@@ -144,15 +147,14 @@ export class Reactor {
     this.targets = this.targets.map(() => 1);
   }
 
-  /** @param flow core coolant flow, 0..1  @returns heat passed to the coolant, MW */
-  step(dt: number, coolantTemp: number, hotTemp: number, flow: number): number {
+  /** @param uncovered part of the core without water, 0..1  @param flow core coolant flow, 0..1  @returns heat passed to the coolant, MW */
+  step(dt: number, coolantTemp: number, uncovered: number, flow: number): number {
     this.stepRods(dt);
     this.stepKinetics(dt, coolantTemp);
     this.stepPoisons(dt);
 
-    // Boiling coolant blankets the fuel in steam and stops cooling it.
-    const steamBlanket = clamp((hotTemp - COOLANT_BOILING) / 15);
-    const conductance = FUEL_CONDUCTANCE * (0.1 + 0.9 * Math.pow(flow, 0.8)) * (1 - 0.995 * steamBlanket);
+    // Steam hardly cools the fuel. The 0.5% that is left stands for steam cooling and radiation.
+    const conductance = FUEL_CONDUCTANCE * (0.1 + 0.9 * Math.pow(flow, 0.8)) * (1 - 0.995 * uncovered);
     const toCoolant = conductance * (this.fuelTemp - coolantTemp);
     this.fuelTemp += ((this.thermalPower - toCoolant) / FUEL_HEAT_CAPACITY) * dt;
 

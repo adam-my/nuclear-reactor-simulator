@@ -9,6 +9,7 @@ export default function ReactivityBalance({ plant }: { plant: Plant }) {
     { label: "Control rods", value: r.rods },
     { label: "Fuel heat", value: r.doppler },
     { label: "Coolant heat", value: r.moderator },
+    { label: "Boron", value: r.boron, reading: `${Math.round(plant.reactor.boron)} ppm` },
     { label: "Xenon", value: r.xenon, reading: `${Math.round(xenon * 100)}% of normal` },
   ];
   const trend = Math.abs(growthRate) < 0.002 ? "steady"

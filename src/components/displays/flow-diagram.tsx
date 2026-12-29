@@ -1,7 +1,7 @@
 import { Plant } from "@/simulation/plant";
 import { fullName } from "@/simulation/glossary";
 import { FUEL_DAMAGE_TEMP } from "@/simulation/reactor";
-import { NOMINAL_STEAM, TOTAL_STEAM } from "@/simulation/steam-generator";
+import { LOW_LEVEL, NOMINAL_STEAM, TOTAL_STEAM } from "@/simulation/steam-generator";
 import { clamp, sum } from "@/simulation/util";
 import Pipe, { PumpSymbol, ValveSymbol } from "./pipe";
 
@@ -69,7 +69,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
               <g data-tip={fullName(`MSV-${i + 1}`)}><ValveSymbol x={308} y={y - 14} position={sg.steamValve.position} /></g>
               <g data-tip={fullName(`FWV-${i + 1}`)}><ValveSymbol x={308} y={y + 14} position={sg.feedValve.position} /></g>
               <rect x={220} y={y - 28} width={60} height={56} fill="#000" stroke="#fff" strokeWidth={2} />
-              <rect x={222} y={y + 26 - 52 * sg.level} width={56} height={52 * sg.level} fill={sg.level < 0.3 ? "#a00000" : "#0b4d37"} />
+              <rect x={222} y={y + 26 - 52 * sg.level} width={56} height={52 * sg.level} fill={sg.level < LOW_LEVEL ? "#a00000" : "#0b4d37"} />
               <g data-tip={fullName(`SG-${i + 1}`)}><Label x={250} y={y - 2} anchor="middle">SG-{i + 1}</Label></g>
               <Label x={250} y={y + 14} anchor="middle">{Math.round(sg.temp)} K</Label>
               {sg.reliefFlow > 1 && <text x={250} y={y - 16} fill="#ffff00" fontSize={11} textAnchor="middle">VENTING</text>}
@@ -86,6 +86,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
         <Label x={62} y={52} anchor="middle">Reactor</Label>
         <Label x={62} y={254} anchor="middle">{Math.round(reactor.thermalPower)} MWth</Label>
         <Label x={62} y={270} anchor="middle">Fuel {Math.round(reactor.fuelTemp)} K</Label>
+        <Label x={62} y={286} anchor="middle">{Math.round(plant.pressurizer.pressure)} bar</Label>
         <Label x={112} y={100}>{Math.round(plant.hotLeg)}</Label>
         <Label x={106} y={226}>{Math.round(plant.coldLeg)}</Label>
 

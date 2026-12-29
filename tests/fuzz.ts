@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { Plant, SCENARIOS } from "../src/simulation/plant";
+
+const RUNS_PER_BATCH = 20;
+
+/** Presses random buttons on seeded plants and checks that the state stays physical. Each batch has its own seeds. */
+export function fuzz(batch: number) {
+  const first = batch * RUNS_PER_BATCH;
+  // Small seeded generator (mulberry32), so that a failure can be repeated.
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let seed = first; seed < first + RUNS_PER_BATCH; seed++) {
+    const rnd = random(seed);
+    const p = new Plant(SCENARIOS[seed % 3].id);
+    p.autoProtection = rnd() < 0.5;
+    p.linkedRods = rnd() < 0.5;
+    const pumps = [...p.sgs.map((sg) => sg.pump), ...p.feedPumps, ...p.cooling.pumps, p.auxCoolantPump, p.auxFeedPump, p.diesel];
+    const valves = [...p.sgs.flatMap((sg) => [sg.feedValve, sg.steamValve]), p.dumpValve, p.reliefValve];
+    const actions = [
+      () => p.setRodTarget(Math.floor(rnd() * 3), rnd()),
+      () => p.setGovernor(rnd()),
+      () => { pumps[Math.floor(rnd() * pumps.length)].on = rnd() < 0.5; },
+      () => { valves[Math.floor(rnd() * valves.length)].open = rnd() < 0.5; },
+      () => { p.boronMode = (["dilute", "hold", "borate"] as const)[Math.floor(rnd() * 3)]; },
+      () => p.reset(),
+      () => p.connectGrid(),
+      () => { if (rnd() < 0.2) p.scram(); },
+    ];
+    for (let i = 0; i < 60 && !p.meltdown; i++) {
+      actions[Math.floor(rnd() * actions.length)]();
+      p.advance(rnd() * 120);
+      const z = p.pressurizer;
+      const state = [p.hotLeg, p.coldLeg, z.pressure, z.level, z.steam, z.totalMass, p.reactor.fuelTemp, p.reactor.neutrons, ...p.sgs.map((sg) => sg.temp)];
+      const where = `seed ${seed}, ${p.time.toFixed(0)} s: ${state.map((v) => v.toPrecision(5)).join(" ")}`;
+      assert.ok(state.every(Number.isFinite), where);
+      assert.ok(z.pressure > 0 && z.pressure <= 176.01, where);
+      assert.ok(z.steam >= 0 && z.level >= 0 && z.level <= 1 && z.totalMass > 0, where);
+    }
+  }
+}

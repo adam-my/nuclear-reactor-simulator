@@ -16,20 +16,20 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: "Make the reactor critical",
-      how: "Withdraw the rods to 67% and wait. Speed the clock up if you like.",
+      how: "Withdraw the rods to 62% and wait. Speed the clock up if you like.",
       why: "Rods absorb neutrons. At some point each fission triggers exactly one more: the chain reaction sustains itself. Go slowly, power grows exponentially.",
       done: r.neutrons > 0.01,
     },
     {
       title: "Raise power above 15%",
-      how: "Withdraw the rods to about 63%.",
+      how: "Withdraw the rods to about 60%.",
       why: "As the fuel heats up it absorbs more neutrons, so power settles by itself. The TBV dumps the steam nobody uses yet.",
       done: r.neutrons > 0.15 || (online && r.neutrons > 0.1),
     },
     {
       title: `Spin the turbine to ${SYNC_RPM} rpm`,
       how: "Open the turbine governor to 10%.",
-      why: "The grid runs at 50 Hz. A 2-pole generator must turn at exactly 3000 rpm before it may be connected.",
+      why: "The grid runs at 50 Hz. A 4-pole generator must turn at exactly 1500 rpm before it may be connected.",
       done: online || p.turbine.atSpeed,
     },
     {
@@ -40,7 +40,7 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: "Meet the demand",
-      how: "Open the governor in steps and withdraw rods to keep the steam between 550 K and 558 K.",
+      how: "Open the governor in steps and withdraw rods to keep the steam between 564 K and 573 K. If xenon builds up, press Dilute for a moment.",
       why: "The turbine takes heat out, the reactor puts heat in. Steam getting colder means the turbine is taking too much. Producing far more than the demand pushes the generator out of phase, and it disconnects.",
       done: online && p.electricPower > 0.95 * p.demand,
     },

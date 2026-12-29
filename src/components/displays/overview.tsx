@@ -1,5 +1,5 @@
 import { Plant } from "@/simulation/plant";
-import { RATED_ELECTRIC } from "@/simulation/turbine";
+import { RATED_ELECTRIC } from "@/simulation/epr";
 import SGControls from "../sg-controls";
 
 export default function Overview({ plant }: { plant: Plant }) {

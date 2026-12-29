@@ -3,10 +3,11 @@ import { clamp } from "./util";
 
 export const VACUUM_LOST_TEMP = 333; // K
 const DESIGN_TEMP = 308;
-const CONDENSER_CAPACITY = 400; // MJ/K
-const BASIN_CAPACITY = 1500; // MJ/K
-const PUMP_FLOW = 100; // MW/K carried by each circulating pump
-const TOWER_CONDUCTANCE = 196; // MW/K
+// Assumptions, sized to hold DESIGN_TEMP while the EPR rejects its 2750 MW of waste heat.
+const CONDENSER_CAPACITY = 570; // MJ/K
+const BASIN_CAPACITY = 2150; // MJ/K
+const PUMP_FLOW = 143; // MW/K carried by each circulating pump
+const TOWER_CONDUCTANCE = 281; // MW/K
 
 export class CoolingCircuit {
   pumps = [new Pump(true, 5), new Pump(true, 5)];

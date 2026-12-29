@@ -13,7 +13,7 @@ export default function Trends({ plant }: { plant: Plant }) {
   return (
     <div className="scrn h-full flex justify-evenly items-center">
       <Chart
-        {...shared} title="Power" unit="MW" min={0} max={3600}
+        {...shared} title="Power" unit="MW" min={0} max={5600}
         series={[
           { label: "Thermal", color: ORANGE, values: h.map((s) => s.thermal) },
           { label: "Electric", color: GREEN, values: h.map((s) => s.electric) },

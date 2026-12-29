@@ -1,21 +1,21 @@
+import { GENERATOR_POLE_PAIRS, RATED_ELECTRIC, RATED_THERMAL, TURBINE_RPM } from "./epr";
 import { STEAM_ENERGY } from "./steam-generator";
 import { approach, clamp } from "./util";
 
-export const SYNC_RPM = 3000;
-/** Grid frequency, Hz. A 2-pole generator makes one wave per turn: 3000 rpm = 50 Hz. */
-export const GRID_FREQUENCY = SYNC_RPM / 60;
-const SYNC_WINDOW = 12; // rpm
+export const SYNC_RPM = TURBINE_RPM;
+/** Grid frequency, Hz. A 4-pole generator makes two waves per turn: 1500 rpm = 50 Hz. */
+export const GRID_FREQUENCY = (SYNC_RPM / 60) * GENERATOR_POLE_PAIRS;
+const SYNC_WINDOW = 6; // rpm
 export const SYNC_ANGLE = 30; // largest phase error at which the breaker may close, degrees
 export const PHASE_WARNING = 20; // degrees
 export const PHASE_LIMIT = 50; // beyond this the generator is disconnected, degrees
-export const OVERSPEED_RPM = 3300;
-export const RATED_ELECTRIC = 1040;
+export const OVERSPEED_RPM = 1.1 * SYNC_RPM;
 
-const ROTOR_ENERGY = 2000; // MJ stored at 3000 rpm
-const FRICTION = 40; // MW at 3000 rpm
-const EFFICIENCY = 0.36;
+const ROTOR_ENERGY = 3400; // MJ stored at 1500 rpm
+const FRICTION = 68; // MW at 1500 rpm
+const EFFICIENCY = (RATED_ELECTRIC + FRICTION) / RATED_THERMAL;
 
-const GRID_STIFFNESS = 700; // MW of surplus the grid could hold back at 90 degrees
+const GRID_STIFFNESS = 1190; // MW of surplus the grid could hold back at 90 degrees
 const SHORTAGE_PULL = 0.25; // other plants cover most of a shortage, so it drags less than a surplus pushes
 const SWING_RATE = 2; // how quickly the phase swings to a new balance, rad/s
 const SWING_DAMPING = 0.5;
@@ -39,7 +39,7 @@ export class Turbine {
   phase = 0;
 
   get frequency() {
-    return this.rpm / 60;
+    return (this.rpm / 60) * GENERATOR_POLE_PAIRS;
   }
 
   /** Degrees per second. */
@@ -73,9 +73,9 @@ export class Turbine {
       this.governor = 0;
       return;
     }
-    // Off the grid, a speed governor throttles the steam to hold just over 3000 rpm,
+    // Off the grid, a speed governor throttles the steam to hold just over 1500 rpm,
     // so the generator's wave slowly slides past the grid's and lines up now and then.
-    const speedLimit = this.breaker ? 1 : clamp(0.042 + (SYNC_RPM - this.rpm) / 400, 0, 0.2);
+    const speedLimit = this.breaker ? 1 : clamp(0.042 + (SYNC_RPM - this.rpm) / 200, 0, 0.2);
     this.governor = approach(this.governor, Math.min(this.demand, speedLimit), 0.15 * dt);
   }
 
@@ -92,7 +92,7 @@ export class Turbine {
       slip += (SWING_RATE ** 2 * (this.pull(demand) - Math.sin((this.phase * Math.PI) / 180))
         - 2 * SWING_DAMPING * SWING_RATE * slip) * dt;
       this.phase += degrees(slip) * dt;
-      this.rpm = SYNC_RPM + (slip / (2 * Math.PI)) * 60;
+      this.rpm = SYNC_RPM + (slip / (2 * Math.PI) / GENERATOR_POLE_PAIRS) * 60;
       return;
     }
     this.electricPower = 0;

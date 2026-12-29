@@ -7,7 +7,7 @@ A playable, high-level nuclear power plant simulator that runs in your browser.
 ## Goals
 
 - **Be fun.** Offer full control room to play with, see the simulation react to your actions without feeling too overwhelming.
-- **Feel real without necessarily being accurate.** The plant loosely reacts the way you would expect a real one to, but the physics are simplified.
+- **Feel real without necessarily being accurate.** The plant is sized after the EPR using [published IAEA data](docs/epr-reference.md), but the physics are simplified.
 - **Teach how nuclear power plants work** (or at least the basics).
 
 This is a toy for learning, not an engineering tool.
@@ -31,7 +31,7 @@ The **Startup** scenario begins with the reactor shut down. The **Guide** tab ch
 
 ### Catch the wave
 
-Before the generator can connect, it has to turn at 3000 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then follow the demand as it changes through the day: produce far too much and the generator is pushed out of phase and disconnects.
+Before the generator can connect, it has to turn at 1500 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then follow the demand as it changes through the day: produce far too much and the generator is pushed out of phase and disconnects.
 
 ![Generator and grid waves lined up](screenshots/grid-sync.png)
 
@@ -40,6 +40,12 @@ Before the generator can connect, it has to turn at 3000 rpm and be in phase wit
 Switch the rods to **Independent** and move each group on its own. The core map shows the neutron flux, fuel temperature or rod positions, and the **Reactivity** tab shows what is pushing the chain reaction up or down.
 
 ![Rod groups at different depths, with the reactivity balance](screenshots/rod-control.png)
+
+### Balance the boron
+
+Boron in the primary water absorbs neutrons too. Press **Dilute** or **Borate** to make up for slow changes such as xenon, and **Hold** to stop. The **Primary** tab shows the boron, and how the pressurizer keeps the water at 155 bar as it swells and shrinks.
+
+![Pressurizer, primary pressure and boron](screenshots/primary.png)
 
 ### Get poisoned by xenon
 
@@ -55,7 +61,7 @@ In the **Blackout** scenario, the grid fails at full power and the diesel genera
 
 ### Melt it down
 
-Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 10x. The steam generators boil dry, the coolant overheats, and about a minute later you get to see this:
+Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 10x. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, between four and five minutes later, you get to see this:
 
 | Fuel damage                                                       | Meltdown                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -69,17 +75,23 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 
 - **Reactor:** delayed neutrons, control rods, fuel and coolant temperature feedback, xenon and decay heat
 - **Four coolant loops**, each with its own pump and steam generator
+- **Pressurizer:** primary pressure and level, with heaters, spray and safety valves
+- **Boron** in the primary water, diluted or added by the operator
 - **Turbine and generator:** speed, grid phase and load angle
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
 - **Protection systems** that trip the reactor or turbine when a limit is crossed
 
 One second at 1x speed is one minute on the plant clock. Slow processes such as xenon follow that clock, while pumps, rods and temperatures respond in real time so the plant stays playable.
 
+[docs/epr-reference.md](docs/epr-reference.md) lists the sources, the assumptions and the known simplifications.
+
 ## Project structure
 
 | Path | Contents |
 | --- | --- |
 | `src/simulation` | The plant model in plain TypeScript, plus the React hook that runs it |
+| `tests` | Physics checks, run with `npm test` |
+| `docs` | Sources and assumptions |
 | `src/components` | Control panels, core map and charts |
 | `src/components/displays` | The tabs in the central display |
 | `src/app` | The Next.js page, styles and font |

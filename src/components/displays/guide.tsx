@@ -14,6 +14,7 @@ const ABBREVIATIONS = [
   "CWP: circulating water pump",
   "SRV: steam relief valve",
   "EDG: diesel generator (powers ACP, AFP)",
+  "PZR: pressurizer (automatic)",
 ];
 
 export default function Guide({ plant }: { plant: Plant }) {

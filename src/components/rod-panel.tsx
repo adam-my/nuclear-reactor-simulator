@@ -45,7 +45,7 @@ export default function RodPanel({ plant, act }: Props) {
         </div>
         <div className="flex flex-col inset-panel w-28">
           <p className="text-center mb-2">Rod presets</p>
-          {[25, 33, 50, 67, 75].map((p) => (
+          {[25, 33, 50, 60, 62].map((p) => (
             <button
               key={p}
               className="btn mb-1 w-full"
