@@ -1,0 +1,208 @@
+import { approach, clamp, sum } from "./util";
+
+export const RATED_THERMAL = 3000; // MW
+
+/**
+ * Xenon, iodine and long-term effects take hours in reality. One simulated
+ * second counts as a minute on the plant clock for these slow processes.
+ */
+const SLOW_TIME = 60;
+
+export const ROD_GROUPS = ["CR-G1", "CR-G2", "CR-G3", "CR-X"] as const;
+/** Index of the safety bank, which is only used by SCRAM. */
+export const SAFETY_BANK = 3;
+
+/** Reactivity worth of each fully inserted bank, pcm. */
+const ROD_WORTH = [1500, 1500, 1500, 3500];
+const ROD_SPEED = 0.01; // fraction of travel per second
+const SCRAM_SPEED = 0.4;
+
+const BETA = 650; // delayed neutron fraction, pcm
+const LAMBDA = 0.08; // delayed neutron precursor decay, 1/s
+const SOURCE = 7e-6; // neutron source, keeps a shut down core faintly alive
+
+const FUEL_HEAT_CAPACITY = 35; // MJ/K
+const FUEL_CONDUCTANCE = 7.14; // MW/K at full flow
+
+const DOPPLER = -2.5; // pcm/K of fuel temperature
+const MODERATOR = -20; // pcm/K of coolant temperature
+const XENON = -1500; // pcm at full power equilibrium
+const BORON = -7; // pcm/ppm
+
+const NOMINAL_BORON = 1000;
+const REF_FUEL = 1002.7;
+const REF_COOLANT = 582.5;
+/** Built-in excess reactivity such that the core is critical at full power with rods at 30%. */
+const EXCESS = -XENON + 4500 * rodCurve(0.3);
+
+export const FUEL_DAMAGE_TEMP = 1500; // K
+const FUEL_MELT_TEMP = 2800; // K
+export const COOLANT_BOILING = 618; // K
+
+const I_DECAY = 2.9e-5 * SLOW_TIME;
+const XE_DECAY = 2.1e-5 * SLOW_TIME;
+const XE_BURN = 3.5 * XE_DECAY;
+
+/** Decay heat groups: fraction of rated power and time constant in seconds. */
+const DECAY_GROUPS = [
+  { fraction: 0.025, tau: 10 },
+  { fraction: 0.02, tau: 100 },
+  { fraction: 0.025, tau: 6000 },
+];
+const DECAY_TOTAL = sum(DECAY_GROUPS.map((g) => g.fraction));
+
+/** Integral worth: rods bite hardest while their tip is mid-core. 0 = out, 1 = in. */
+export function rodCurve(insertion: number) {
+  return insertion - Math.sin(2 * Math.PI * insertion) / (2 * Math.PI);
+}
+
+export type Reactivity = {
+  excess: number;
+  rods: number;
+  boron: number;
+  doppler: number;
+  moderator: number;
+  xenon: number;
+  net: number;
+};
+
+export class Reactor {
+  /** Fission power as a fraction of rated. */
+  neutrons = 1;
+  private precursors = 1;
+
+  /** Insertion of the three rods of each bank, 0 = withdrawn, 1 = inserted. */
+  rods: number[][];
+  targets: number[];
+  stuck: { bank: number; rod: number; time: number } | null = null;
+  scrammed = false;
+
+  fuelTemp = REF_FUEL;
+  boron = NOMINAL_BORON;
+  iodine = 1;
+  xenon = 1;
+  private decay = DECAY_GROUPS.map(() => 1);
+
+  /** Fuel cladding integrity, 1 = pristine, 0 = destroyed. */
+  integrity = 1;
+  reactivity: Reactivity = { excess: 0, rods: 0, boron: 0, doppler: 0, moderator: 0, xenon: 0, net: 0 };
+
+  constructor(insertions: number[]) {
+    this.targets = [...insertions];
+    this.rods = insertions.map((p) => [p, p, p]);
+  }
+
+  /** Put the core in a long-shut-down, xenon-free state at a uniform temperature. */
+  makeCold(temp: number) {
+    this.neutrons = 1e-4;
+    this.precursors = 1e-4;
+    this.fuelTemp = temp;
+    this.iodine = 0;
+    this.xenon = 0;
+    this.decay = [0, 0, 0.1];
+  }
+
+  get decayPower() {
+    return RATED_THERMAL * sum(DECAY_GROUPS.map((g, i) => g.fraction * this.decay[i]));
+  }
+
+  /** Total heat released in the fuel, MW. */
+  get thermalPower() {
+    return this.neutrons * (1 - DECAY_TOTAL) * RATED_THERMAL + this.decayPower;
+  }
+
+  /** Net reactivity, capped because the kinetics equations blow up as it approaches BETA. */
+  private get cappedReactivity() {
+    return Math.min(this.reactivity.net, 0.8 * BETA);
+  }
+
+  /** Relative growth rate of the chain reaction, 1/s. */
+  get growthRate() {
+    const rho = this.cappedReactivity;
+    return (LAMBDA * rho) / (BETA - rho);
+  }
+
+  /** Seconds for power to change by a factor e. Infinity when steady. */
+  get period() {
+    return Math.abs(this.growthRate) < 1e-5 ? Infinity : 1 / this.growthRate;
+  }
+
+  get rodsMoving() {
+    return this.rods.some((bank, b) => bank.some((p) => Math.abs(p - this.targetOf(b)) > 0.002));
+  }
+
+  bankPosition(bank: number) {
+    return sum(this.rods[bank]) / 3;
+  }
+
+  private targetOf(bank: number) {
+    return this.scrammed ? 1 : this.targets[bank];
+  }
+
+  scram() {
+    this.scrammed = true;
+    this.targets = this.targets.map(() => 1);
+  }
+
+  /** @param flow core coolant flow, 0..1  @returns heat passed to the coolant, MW */
+  step(dt: number, coolantTemp: number, hotTemp: number, flow: number): number {
+    this.stepRods(dt);
+    this.stepKinetics(dt, coolantTemp);
+    this.stepPoisons(dt);
+
+    // Boiling coolant blankets the fuel in steam and stops cooling it.
+    const steamBlanket = clamp((hotTemp - COOLANT_BOILING) / 15);
+    const conductance = FUEL_CONDUCTANCE * (0.1 + 0.9 * Math.pow(flow, 0.8)) * (1 - 0.995 * steamBlanket);
+    const toCoolant = conductance * (this.fuelTemp - coolantTemp);
+    this.fuelTemp += ((this.thermalPower - toCoolant) / FUEL_HEAT_CAPACITY) * dt;
+
+    if (this.fuelTemp > FUEL_DAMAGE_TEMP) {
+      const severity = (this.fuelTemp - FUEL_DAMAGE_TEMP) / (FUEL_MELT_TEMP - FUEL_DAMAGE_TEMP);
+      this.integrity = Math.max(0, this.integrity - 0.03 * severity * dt);
+    }
+    if (this.fuelTemp > FUEL_MELT_TEMP) this.integrity = 0;
+    return toCoolant;
+  }
+
+  private stepRods(dt: number) {
+    if (this.stuck) {
+      this.stuck.time -= dt;
+      if (this.stuck.time <= 0) this.stuck = null;
+    }
+    const step = (this.scrammed ? SCRAM_SPEED : ROD_SPEED) * dt;
+    this.rods.forEach((bank, b) => {
+      for (let r = 0; r < bank.length; r++) {
+        if (this.stuck?.bank === b && this.stuck.rod === r) continue;
+        // Rods within a bank never move in perfect lockstep.
+        bank[r] = approach(bank[r], this.targetOf(b), step * (1 - 0.06 * r));
+      }
+    });
+  }
+
+  private stepKinetics(dt: number, coolantTemp: number) {
+    const r = this.reactivity;
+    r.excess = EXCESS;
+    r.rods = -sum(this.rods.map((bank, b) => (ROD_WORTH[b] / 3) * sum(bank.map(rodCurve))));
+    r.boron = BORON * (this.boron - NOMINAL_BORON);
+    r.doppler = DOPPLER * (this.fuelTemp - REF_FUEL);
+    r.moderator = MODERATOR * (coolantTemp - REF_COOLANT);
+    r.xenon = XENON * this.xenon;
+    r.net = r.excess + r.rods + r.boron + r.doppler + r.moderator + r.xenon;
+
+    // Point kinetics with one delayed group and the prompt-jump approximation:
+    // stable at any time step, and still shows prompt drop and delayed tail.
+    this.precursors = this.precursors * Math.exp(this.growthRate * dt) + SOURCE * dt;
+    this.neutrons = (BETA * this.precursors) / (BETA - this.cappedReactivity);
+  }
+
+  private stepPoisons(dt: number) {
+    const n = this.neutrons;
+    this.iodine += I_DECAY * (n - this.iodine) * dt;
+    this.xenon += ((XE_DECAY + XE_BURN) * (0.95 * this.iodine + 0.05 * n)
+      - (XE_DECAY + XE_BURN * n) * this.xenon) * dt;
+    this.xenon = Math.max(0, this.xenon);
+    DECAY_GROUPS.forEach((g, i) => {
+      this.decay[i] += ((n - this.decay[i]) / g.tau) * dt;
+    });
+  }
+}

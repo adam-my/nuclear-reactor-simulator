@@ -1,10 +1,7 @@
-export type StatusCell = {
-    label: string;
-    state: 'success' | 'nominal' | 'warning' | 'error';
-}
+import { Alarm } from "@/simulation/plant";
 
 export type StatusMatrixProps = {
-    cells: StatusCell[];
+    cells: Alarm[];
     columns: number;
 }
 
@@ -12,7 +9,7 @@ export default function StatusMatrix({ cells, columns }: StatusMatrixProps) {
   return (
     <div className="status-matrix" style={{ gridTemplateColumns: `repeat(${columns}, 70px)` }}>
       {cells.map((cell, index) => (
-        <div key={index} className={`status-cell ${cell.state}`}>
+        <div key={index} data-tip={cell.help} className={`status-cell ${cell.state} ${cell.steady ? 'steady' : ''}`}>
           {cell.label}
         </div>
       ))}

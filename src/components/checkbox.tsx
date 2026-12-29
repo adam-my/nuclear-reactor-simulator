@@ -1,51 +1,22 @@
-import React from "react";
-
 type CheckboxProps = {
   checked: boolean;
   onChange: (checked: boolean) => void;
-  label?: string;
-  disabled?: boolean;
+  label: string;
 };
 
-const Checkbox: React.FC<CheckboxProps> = ({
-  checked,
-  onChange,
-  label,
-  disabled = false
-}) => {
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!disabled) {
-      onChange(e.target.checked);
-    }
-  };
-
-  const checkboxId = React.useId();
-
+export default function Checkbox({ checked, onChange, label }: CheckboxProps) {
   return (
-    <div className="checkbox-container">
+    <label className="checkbox-container">
       <input
-        id={checkboxId}
         type="checkbox"
         checked={checked}
-        onChange={handleChange}
-        disabled={disabled}
-        aria-checked={checked}
-        aria-label={label}
-        className="sr-only"
+        onChange={(e) => onChange(e.target.checked)}
+        className="peer sr-only"
       />
-      <label
-        htmlFor={checkboxId}
-        className={`checkbox mr-2 ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`}
-        tabIndex={disabled ? -1 : 0}
-        aria-disabled={disabled}
-      >
-        {checked && <span className="checkmark"></span>}
-      </label>
-      <label htmlFor={checkboxId} className="checkbox-label">
-        {label}
-      </label>
-    </div>
+      <span className="checkbox mr-2 peer-focus-visible:outline-2">
+        {checked && <span className="checkmark" />}
+      </span>
+      {label}
+    </label>
   );
-};
-
-export default Checkbox;
+}

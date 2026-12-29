@@ -1,0 +1,532 @@
+import { CoolingCircuit } from "./cooling";
+import { Pump, Valve } from "./fluid";
+import { COOLANT_BOILING, FUEL_DAMAGE_TEMP, Reactor, ROD_GROUPS, SAFETY_BANK } from "./reactor";
+import { DUMP_TEMP, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM } from "./steam-generator";
+import { OVERSPEED_RPM, PHASE_LIMIT, PHASE_WARNING, RATED_ELECTRIC, SYNC_RPM, Turbine } from "./turbine";
+import { clamp, sum } from "./util";
+
+const STEP = 0.05; // integration step, s
+const LOOP_FLOW = 21.43; // MW/K carried by one loop at full flow
+const CORE_COOLANT_CAPACITY = 60; // MJ/K
+const NATURAL_CIRCULATION = 0.04; // flow left with every pump stopped
+const AUX_COOLANT_FLOW = 0.08;
+const FEED_PUMP_CAPACITY = 0.6 * TOTAL_STEAM; // kg/s each
+const AUX_FEED_CAPACITY = 0.06 * TOTAL_STEAM; // kg/s
+const DUMP_CAPACITY = 0.45; // of rated steam flow
+const REPAIR_TIME = 90;
+const GRID_OUTAGE = 120;
+const HISTORY_LENGTH = 400;
+
+const ALARM_MESSAGES: Record<string, string> = {
+  "LANG HIGH": "Load angle high: output is far from demand.",
+  "SG LEVEL LOW": "Steam generator level low.",
+  "STEAM RELIEF": "Steam relief valves open.",
+  "COOLANT HOT": "Core outlet temperature high.",
+  "POWER LOST": "Station blackout: no power for any pump.",
+  "FLOW LOW": "Core coolant flow low.",
+  "REACT HIGH": "Reactor power above rated.",
+  "XENON HIGH": "Xenon building up in the core.",
+};
+
+export type AlarmState = "success" | "nominal" | "warning" | "error";
+export type Alarm = {
+  label: string;
+  state: AlarmState;
+  /** Lit without blinking or sound: acknowledged or purely informative. */
+  steady: boolean;
+  help: string;
+};
+export type LogLevel = "info" | "warning" | "error";
+export type LogEntry = { id: number; time: number; level: LogLevel; text: string };
+export type BoronMode = "borate" | "hold" | "dilute";
+export type ScenarioId = "standby" | "power" | "blackout";
+export type Sample = {
+  t: number;
+  thermal: number;
+  electric: number;
+  demand: number;
+  hot: number;
+  cold: number;
+  steam: number;
+  rods: number;
+  xenon: number;
+};
+
+export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
+  { id: "standby", label: "Startup", help: "Hot, shut down plant. Bring it to power and connect it to the grid." },
+  { id: "power", label: "Full power", help: "Plant running at 100%. Follow the grid demand." },
+  { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is not lined up. Keep the core cool." },
+];
+
+/** MW the grid wants at a given plant time. One second is one minute on the plant clock. */
+export function gridDemand(t: number) {
+  return 740 + 220 * Math.sin((2 * Math.PI * (t - 100)) / 1440) + 40 * Math.sin(t / 61);
+}
+
+export class Plant {
+  time = 0;
+  reactor: Reactor;
+  sgs: SteamGenerator[];
+  turbine = new Turbine();
+  cooling = new CoolingCircuit();
+
+  auxCoolantPump = new Pump(false, 3, 3);
+  feedPumps = [new Pump(true), new Pump(true)];
+  auxFeedPump = new Pump(false);
+  dumpValve = new Valve(true);
+  /** Open = held open by the operator. Closed = automatic, opens only when the steam gets too hot. */
+  reliefValve = new Valve(false);
+  /** Standby diesel. Switch on = starts by itself when the grid is lost. */
+  diesel = new Pump(true, 3, 10);
+
+  hotLeg = 600;
+  coldLeg = 565;
+  coreFlow = 1;
+  dumpFlow = 0;
+
+  /** Seconds until the grid returns, 0 = grid available. */
+  gridFault = 0;
+  /** Not exposed in the interface yet. */
+  boronMode: BoronMode = "hold";
+  linkedRods = true;
+  autoProtection = true;
+  randomEvents = false;
+
+  meltdown = false;
+
+  log: LogEntry[] = [];
+  history: Sample[] = [];
+  /** Distance travelled by the fluid in each circuit, used to animate pipes. */
+  travel = { primary: [0, 0, 0, 0], steam: [0, 0, 0, 0], feed: [0, 0, 0, 0], turbine: 0, dump: 0, cooling: 0 };
+
+  private logId = 0;
+  private remainder = 0;
+  private nextSample = 0;
+  private nextEvent = 200;
+  private scheduledBlackout = -1;
+  private acknowledged = new Set<string>();
+  private announced = new Set<string>();
+
+  constructor(public scenario: ScenarioId) {
+    const running = scenario !== "standby";
+    this.reactor = new Reactor(running ? [0.3, 0.3, 0.3, 0] : [1, 1, 1, 0]);
+    this.sgs = [0, 1, 2, 3].map(() => new SteamGenerator(true));
+    this.diesel.speed = 0;
+
+    if (running) {
+      this.turbine.demand = this.turbine.governor = 1;
+      this.turbine.connectAt(RATED_ELECTRIC, this.demand);
+    } else {
+      this.reactor.makeCold(DUMP_TEMP);
+      this.hotLeg = this.coldLeg = DUMP_TEMP;
+      for (const sg of this.sgs) sg.temp = sg.coldLeg = DUMP_TEMP;
+      this.cooling.condenserTemp = this.cooling.basinTemp = this.cooling.ambient;
+    }
+
+    if (scenario === "blackout") {
+      this.diesel.on = false;
+      this.scheduledBlackout = 5;
+      this.write("info", "Storm warning: grid operator reports unstable lines.");
+    } else {
+      this.write("info", running
+        ? "Shift handover: plant at full power. Match the grid demand."
+        : "Shift handover: reactor shut down, plant hot. Startup permitted.");
+    }
+  }
+
+  get gridAvailable() {
+    return this.gridFault <= 0;
+  }
+
+  get backupAvailable() {
+    return this.gridAvailable || this.diesel.running;
+  }
+
+  get coolantTemp() {
+    return (this.hotLeg + this.coldLeg) / 2;
+  }
+
+  get demand() {
+    return gridDemand(this.time);
+  }
+
+  get electricPower() {
+    return this.turbine.electricPower;
+  }
+
+  get statusText(): { text: string; tone: "good" | "warn" | "bad" } {
+    const r = this.reactor;
+    if (this.meltdown) return { text: "CORE MELTDOWN", tone: "bad" };
+    if (r.fuelTemp > FUEL_DAMAGE_TEMP) return { text: "FUEL DAMAGE", tone: "bad" };
+    if (r.scrammed) return { text: "REACTOR SCRAM", tone: "bad" };
+    if (r.neutrons < 1e-3 && r.reactivity.net < 0) return { text: "SUBCRITICAL", tone: "warn" };
+    if (r.growthRate > 0.01) return { text: "POWER RISING", tone: "warn" };
+    if (r.growthRate < -0.01) return { text: "POWER FALLING", tone: "warn" };
+    return { text: "REACTOR STABLE", tone: "good" };
+  }
+
+  setRodTarget(bank: number, insertion: number) {
+    if (this.reactor.scrammed) return;
+    if (this.linkedRods) this.setAllRods(insertion);
+    else this.reactor.targets[bank] = clamp(insertion);
+  }
+
+  setAllRods(insertion: number) {
+    if (this.reactor.scrammed) return;
+    for (let b = 0; b < SAFETY_BANK; b++) this.reactor.targets[b] = clamp(insertion);
+  }
+
+  switchPump(pump: Pump, name: string, on: boolean) {
+    if (on && pump.fault > 0) {
+      this.write("warning", `${name} is under repair (${Math.ceil(pump.fault)} s left).`);
+      return;
+    }
+    pump.on = on;
+  }
+
+  scram(cause = "Manual SCRAM") {
+    if (this.reactor.scrammed) return;
+    this.reactor.scram();
+    this.write("error", `REACTOR TRIP: ${cause}.`);
+    // Without a reactor the turbine would only drain heat out of the plant.
+    if (this.turbine.breaker || this.turbine.demand > 0) this.tripTurbine("reactor trip");
+  }
+
+  tripTurbine(cause = "Manual turbine trip") {
+    const t = this.turbine;
+    if (t.tripped) return;
+    t.tripped = true;
+    t.demand = 0;
+    t.governor = 0;
+    t.breaker = false;
+    this.write("error", `TURBINE TRIP: ${cause}.`);
+  }
+
+  reset() {
+    const r = this.reactor;
+    if (this.turbine.tripped) {
+      const blocker = this.turbineTripCondition();
+      if (blocker) this.write("warning", `Turbine reset blocked: ${blocker}.`);
+      else {
+        this.turbine.tripped = false;
+        this.write("info", "Turbine trip reset.");
+      }
+    }
+    if (r.scrammed) {
+      const blocker = r.rodsMoving && !r.stuck ? "rods still dropping" : this.reactorTripCondition();
+      if (blocker) this.write("warning", `Reactor reset blocked: ${blocker}.`);
+      else {
+        r.scrammed = false;
+        r.targets[SAFETY_BANK] = 0;
+        this.write("info", "Reactor trip reset. Safety bank CR-X withdrawing.");
+      }
+    }
+  }
+
+  setGovernor(value: number) {
+    if (this.turbine.tripped) {
+      this.write("warning", "Turbine is tripped. Press Reset trips first.");
+      return;
+    }
+    this.turbine.demand = clamp(Math.round(value * 100) / 100);
+  }
+
+  disconnectGrid() {
+    if (!this.turbine.breaker) return;
+    this.turbine.breaker = false;
+    this.write("info", "Generator disconnected from the grid.");
+  }
+
+  connectGrid() {
+    const t = this.turbine;
+    if (t.breaker) return;
+    if (!this.gridAvailable) this.write("warning", "Cannot synchronise: no grid.");
+    else if (t.tripped) this.write("warning", "Cannot synchronise: turbine is tripped.");
+    else if (!t.atSpeed) this.write("warning", `Cannot synchronise: ${Math.round(t.rpm)} rpm, need ${SYNC_RPM}.`);
+    else if (!t.inSync) this.write("warning", `Cannot synchronise: ${Math.round(Math.abs(t.phase))}° out of phase. Wait until the waves line up.`);
+    else {
+      t.breaker = true;
+      this.write("info", "Generator synchronised to the grid.");
+    }
+  }
+
+  clearLog() {
+    this.log = [];
+  }
+
+  silence(level: "warning" | "all") {
+    for (const a of this.alarms()) {
+      if (a.state === "warning" || (level === "all" && a.state === "error")) this.acknowledged.add(a.label);
+    }
+  }
+
+  advance(seconds: number) {
+    this.remainder += seconds;
+    while (this.remainder >= STEP && !this.meltdown) {
+      this.remainder -= STEP;
+      this.step(STEP);
+    }
+    this.announceAlarms();
+  }
+
+  private step(dt: number) {
+    this.time += dt;
+    const { reactor, sgs, turbine, cooling } = this;
+
+    this.stepElectrical(dt);
+
+    for (const sg of sgs) {
+      sg.flow = Math.max(sg.pump.speed, NATURAL_CIRCULATION) + AUX_COOLANT_FLOW * this.auxCoolantPump.speed;
+    }
+    const totalFlow = sum(sgs.map((sg) => sg.flow));
+    this.coreFlow = Math.min(1, totalFlow / 4);
+    this.coldLeg = sum(sgs.map((sg) => sg.flow * sg.coldLeg)) / totalFlow;
+
+    if (this.boronMode === "borate") reactor.boron += 2 * dt;
+    if (this.boronMode === "dilute") reactor.boron -= dt;
+    reactor.boron = clamp(reactor.boron, 0, 2500);
+
+    const coreHeat = reactor.step(dt, this.coolantTemp, this.hotLeg, this.coreFlow);
+    this.hotLeg += ((coreHeat - totalFlow * LOOP_FLOW * (this.hotLeg - this.coldLeg)) / CORE_COOLANT_CAPACITY) * dt;
+
+    turbine.stepGovernor(dt);
+    this.dumpValve.step(dt);
+    this.reliefValve.step(dt);
+    const turbineDraw = sgs.map((sg) => NOMINAL_STEAM * turbine.governor * sg.steamValve.position * sg.drive);
+    const dumpDraw = sgs.map((sg) => cooling.available
+      ? NOMINAL_STEAM * DUMP_CAPACITY * this.dumpValve.position * sg.steamValve.position
+        * clamp((sg.temp - DUMP_TEMP) / 5) * Math.min(1, sg.drive)
+      : 0);
+    this.dumpFlow = sum(dumpDraw);
+
+    const capacity = FEED_PUMP_CAPACITY * (this.feedPumps[0].speed + this.feedPumps[1].speed)
+      + AUX_FEED_CAPACITY * this.auxFeedPump.speed;
+    const wanted = sum(sgs.map((sg) => sg.feedDemand));
+    const share = wanted > capacity ? capacity / wanted : 1;
+
+    sgs.forEach((sg, i) => {
+      sg.feedValve.step(dt);
+      sg.steamValve.step(dt);
+      sg.step(dt, this.hotLeg, sg.flow * LOOP_FLOW, turbineDraw[i] + dumpDraw[i], sg.feedDemand * share, this.reliefValve.position);
+      this.travel.primary[i] += sg.flow * dt;
+      this.travel.steam[i] += (sg.steamFlow / NOMINAL_STEAM) * dt;
+      this.travel.feed[i] += (sg.feedFlow / NOMINAL_STEAM) * dt;
+    });
+
+    const turbineSteam = sum(turbineDraw);
+    turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.demand);
+    cooling.step(dt, (turbineSteam + this.dumpFlow) * STEAM_ENERGY - turbine.shaftPower);
+    this.travel.turbine += (turbineSteam / TOTAL_STEAM) * dt;
+    this.travel.dump += (this.dumpFlow / TOTAL_STEAM) * dt;
+    this.travel.cooling += cooling.flow * dt;
+
+    this.stepProtection();
+    this.stepEvents(dt);
+    this.record();
+
+    if (reactor.integrity <= 0) {
+      this.meltdown = true;
+      turbine.breaker = false;
+      turbine.electricPower = 0;
+      this.write("error", "Core geometry lost. Containment sealed. Go home.");
+    }
+  }
+
+  private stepElectrical(dt: number) {
+    if (this.scheduledBlackout > 0 && this.time >= this.scheduledBlackout) {
+      this.scheduledBlackout = -1;
+      this.loseGrid(3000);
+    }
+    if (this.gridFault > 0) {
+      this.gridFault -= dt;
+      if (this.gridFault <= 0) this.write("info", "Grid restored. Main pumps have power again.");
+    }
+
+    const main = this.gridAvailable;
+    const wasRunning = this.diesel.running;
+    this.diesel.step(dt, !main);
+    if (!wasRunning && this.diesel.running) this.write("info", "Diesel generator running: ACP and AFP have power.");
+    for (const sg of this.sgs) sg.pump.step(dt, main);
+    for (const p of [...this.feedPumps, ...this.cooling.pumps]) p.step(dt, main);
+    this.auxCoolantPump.step(dt, this.backupAvailable);
+    this.auxFeedPump.step(dt, this.backupAvailable);
+
+    for (const { pump, name } of this.pumps()) {
+      if (pump.fault <= 0) continue;
+      pump.fault -= dt;
+      if (pump.fault <= 0) {
+        pump.fault = 0;
+        this.write("info", `${name} repaired and ready to start.`);
+      }
+    }
+  }
+
+  private reactorTripCondition(): string | null {
+    const r = this.reactor;
+    if (r.neutrons > 1.15) return "neutron power above 115%";
+    if (r.neutrons > 1e-3 && r.neutrons < 0.15 && r.growthRate > 1 / 6) return "power rising too fast (period < 6 s)";
+    if (this.hotLeg > COOLANT_BOILING - 5) return "coolant close to boiling";
+    if (r.neutrons > 0.15 && this.coreFlow < 0.85 * r.neutrons) return "coolant flow too low for this power";
+    if (this.sgs.some((sg) => sg.level < 0.15)) return "steam generator level low";
+    if (this.turbine.tripped && r.neutrons > 0.5) return "turbine trip above 50% power";
+    return null;
+  }
+
+  private turbineTripCondition(): string | null {
+    if (this.turbine.rpm > OVERSPEED_RPM) return "overspeed";
+    if (!this.cooling.available) return "condenser vacuum lost";
+    if (this.turbine.breaker && this.turbine.electricPower < -25) return "reverse power, generator acting as a motor";
+    if (this.turbine.breaker && this.sgs.every((sg) => sg.temp < 525)) return "steam too cold";
+    return null;
+  }
+
+  private stepProtection() {
+    const { turbine } = this;
+    if (turbine.breaker && Math.abs(turbine.phase) > PHASE_LIMIT) {
+      turbine.breaker = false;
+      this.write("error", `Generator ${Math.round(Math.abs(turbine.phase))}° out of phase: disconnected from the grid.`);
+    }
+    // The turbine always protects itself, the reactor protection can be bypassed.
+    const turbineCause = this.turbineTripCondition();
+    if (turbineCause && this.turbine.rpm > 100) this.tripTurbine(turbineCause);
+    if (this.autoProtection && !this.reactor.scrammed) {
+      const cause = this.reactorTripCondition();
+      if (cause) this.scram(cause);
+    }
+  }
+
+  private stepEvents(dt: number) {
+    if (!this.randomEvents || !this.turbine.breaker) return;
+    this.nextEvent -= dt;
+    if (this.nextEvent > 0) return;
+    this.nextEvent = 200 + Math.random() * 300;
+    const pick = Math.random();
+    if (pick < 0.12) this.loseGrid(GRID_OUTAGE);
+    else if (pick < 0.3) {
+      const bank = Math.floor(Math.random() * SAFETY_BANK);
+      this.reactor.stuck = { bank, rod: Math.floor(Math.random() * 3), time: 180 };
+      this.write("error", `A control rod in ${ROD_GROUPS[bank]} is stuck.`);
+    } else if (pick < 0.42) {
+      this.cooling.ambient = 288 + Math.random() * 14;
+      this.write("warning", `Weather change: outside air is now ${Math.round(this.cooling.ambient - 273.15)} °C.`);
+    } else {
+      const candidates = this.pumps().filter(({ pump }) => pump.on && pump.running);
+      if (!candidates.length) return;
+      const { pump, name } = candidates[Math.floor(Math.random() * candidates.length)];
+      this.breakPump(pump, name);
+    }
+  }
+
+  private breakPump(pump: Pump, name: string) {
+    pump.on = false;
+    pump.fault = REPAIR_TIME;
+    this.write("error", `${name} failed. Repair crew needs ${REPAIR_TIME} s.`);
+  }
+
+  private loseGrid(duration: number) {
+    this.gridFault = duration;
+    this.turbine.breaker = false;
+    this.write("error", "GRID LOST. Main pumps are coasting down.");
+  }
+
+  private pumps() {
+    return [
+      ...this.sgs.map((sg, i) => ({ pump: sg.pump, name: `RCP-${i + 1}` })),
+      ...this.feedPumps.map((pump, i) => ({ pump, name: `FWP-${i + 1}` })),
+      ...this.cooling.pumps.map((pump, i) => ({ pump, name: `CWP-${i + 1}` })),
+      { pump: this.auxCoolantPump, name: "ACP" },
+      { pump: this.auxFeedPump, name: "AFP" },
+    ];
+  }
+
+  private record() {
+    if (this.time < this.nextSample) return;
+    this.nextSample = this.time + 1;
+    this.history.push({
+      t: this.time,
+      thermal: this.reactor.thermalPower,
+      electric: Math.max(0, this.electricPower),
+      demand: this.demand,
+      hot: this.hotLeg,
+      cold: this.coldLeg,
+      steam: sum(this.sgs.map((sg) => sg.temp)) / 4,
+      rods: this.reactor.reactivity.rods,
+      xenon: this.reactor.reactivity.xenon,
+    });
+    if (this.history.length > HISTORY_LENGTH) this.history.shift();
+  }
+
+  alarms(): Alarm[] {
+    const r = this.reactor;
+    const t = this.turbine;
+    const online = t.breaker && this.electricPower > 0;
+    // Only a lead can grow until the generator breaks away, a lag stays small.
+    const angleRate = t.breaker && t.phase > 0 ? t.phaseRate : 0;
+    const groups = [0, 1, 2].map((b) => r.bankPosition(b));
+    const critical = r.neutrons > 0.02 && !r.scrammed;
+    const cell = (label: string, on: boolean, state: AlarmState, help: string, steady = false): Alarm => ({
+      label, help, state: on ? state : "nominal", steady: steady || this.acknowledged.has(label),
+    });
+    return [
+      cell("POWER OUTPUT", online, "success", "The generator is feeding the grid."),
+      cell("NO GRID", !this.gridAvailable, "error", "The outside grid is gone. Main pumps have no power."),
+      cell("BACKUP POWER", this.diesel.running, "warning", "The diesel is powering ACP and AFP."),
+      cell("POWER LOST", !this.backupAvailable, "error", "No grid and no diesel: no pump can run. Switch EDG on."),
+
+      cell("REACTOR OPERAT", critical, "success", "The chain reaction is running at power."),
+      cell("REACTOR STARTUP", !r.scrammed && r.neutrons <= 0.02 && r.reactivity.net > -300, "success", "The core is at or close to criticality."),
+      cell("REACTOR SHTDWN", r.scrammed || (r.neutrons <= 0.02 && r.reactivity.net <= -300), "warning", "The core is subcritical.", true),
+      cell("REACTOR SCRAM", r.scrammed, "error", "All rods were dropped. Fix the cause, then press Reset trips."),
+
+      cell("REACT INCR", r.growthRate > 0.004, "warning", "Reactor power is increasing. Blinks when the period is below 15 s.", r.growthRate < 1 / 15),
+      cell("REACT DECR", r.neutrons > 1e-3 && r.growthRate < -0.004, "warning", "Reactor power is decreasing.", true),
+      cell("REACT HIGH", r.neutrons > 1.04, "error", "Power is above the rated 3000 MWth."),
+      cell("FLOW LOW", this.coreFlow < 0.7, "error", "Coolant is moving too slowly through the core."),
+
+      cell("RODS ZERO", groups.every((p) => p < 0.01), "warning", "Rods fully withdrawn: no control margin left.", true),
+      cell("RODS MAX", groups.every((p) => p > 0.99), "warning", "Rods fully inserted.", true),
+      cell("RODS MOVING", r.rodsMoving, "warning", "Rods are travelling to their target.", true),
+      cell("RODS FAIL", r.stuck !== null, "error", "A rod is stuck and ignores commands."),
+
+      cell("SG LEVEL LOW", this.sgs.some((sg) => sg.level < 0.3), "error", "A steam generator is running dry. Check feedwater."),
+      cell("STEAM RELIEF", this.sgs.some((sg) => sg.reliefFlow > 1), "warning", `Steam is vented outside, because it is above ${RELIEF_TEMP} K or SRV is held open. This uses up water.`),
+      cell("COOLANT HOT", this.hotLeg > COOLANT_BOILING - 10, "error", `Coolant boils at ${COOLANT_BOILING} K and then stops cooling the fuel.`),
+      cell("XENON HIGH", r.xenon > 1.3, "warning", "Xenon is absorbing neutrons. It fades with time.", true),
+
+      cell("TURBINE TRIP", t.tripped, "error", "The turbine shut itself off. Fix the cause, then press Reset trips."),
+      cell("PUMP FAULT", this.pumps().some(({ pump }) => pump.fault > 0), "error", "A pump is under repair."),
+      cell("LANG INCR", angleRate > 0.05, "warning", `The load angle is growing: output is pulling ahead of demand. Blinks when ${PHASE_LIMIT}° is less than a minute away.`, (PHASE_LIMIT - t.phase) / angleRate > 60),
+      cell("LANG HIGH", t.breaker && Math.abs(t.phase) > PHASE_WARNING, "error", `The load angle is above ${PHASE_WARNING}°. The generator disconnects at ${PHASE_LIMIT}°. Bring output closer to demand.`),
+    ];
+  }
+
+  /** Highest unacknowledged alarm level, used to drive the buzzer. */
+  get buzzer(): "error" | "warning" | null {
+    const loud = this.alarms().filter((a) => !a.steady);
+    if (loud.some((a) => a.state === "error")) return "error";
+    return loud.some((a) => a.state === "warning") ? "warning" : null;
+  }
+
+  private announceAlarms() {
+    for (const a of this.alarms()) {
+      if (a.state === "success" || a.state === "nominal") {
+        this.acknowledged.delete(a.label);
+        this.announced.delete(a.label);
+      } else if (!this.announced.has(a.label)) {
+        this.announced.add(a.label);
+        const message = ALARM_MESSAGES[a.label];
+        if (message) this.write(a.state, message);
+      }
+    }
+  }
+
+  private write(level: LogLevel, text: string) {
+    this.log.push({ id: this.logId++, time: this.time, level, text });
+    if (this.log.length > 80) this.log.shift();
+  }
+}
+
+/** Plant clock: one simulated second is one minute, starting at noon. */
+export function formatClock(t: number) {
+  return new Date(Date.UTC(2025, 0, 1, 12) + t * 60000).toISOString().slice(0, 16).replace("T", " ");
+}

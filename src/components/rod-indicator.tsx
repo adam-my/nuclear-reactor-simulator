@@ -1,3 +1,5 @@
+import Terms from "@/components/term";
+
 export type RodIndicatorProps = {
     targetValue: number;
     currentValues: number[];
@@ -44,7 +46,7 @@ export default function RodIndicator({ targetValue, currentValues, label }: RodI
     return (
         <div className="flex flex-col items-start text-white">
             <p>
-                {label}
+                <Terms>{label}</Terms>
             </p>
             <svg width={50} height={220} viewBox="0 0 50 205" fill="none" xmlns="http://www.w3.org/2000/svg">
                 {circles}

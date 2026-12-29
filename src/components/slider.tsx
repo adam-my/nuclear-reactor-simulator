@@ -1,20 +1,24 @@
-import React, { useRef } from "react";
+import { clamp } from "@/simulation/util";
+import { useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+
+const HEIGHT = 150;
 
 export type SliderProps = {
   min: number;
   max: number;
   value: number;
-  label: string;
+  label?: ReactNode;
   onChange: (value: number) => void;
-  height?: number;
+  /** Lie on its side, lowest value at the left, and fill the available width. */
+  horizontal?: boolean;
+  ariaLabel?: string;
+  disabled?: boolean;
 };
 
-export function Ticks() {
-  return <div className="flex flex-col justify-evenly items-center">
-    {new Array(10).fill(0).map((_, index) => (
-      <svg key={index} width="5" height="1" viewBox="0 0 5 1">
-        <line x1="0" y1="0" x2="5" y2="0" stroke="#000" strokeWidth={2} />
-      </svg>
+function Ticks({ horizontal = false }: { horizontal?: boolean }) {
+  return <div className={`flex justify-evenly items-center ${horizontal ? "" : "flex-col"}`}>
+    {Array.from({ length: 10 }, (_, index) => (
+      <div key={index} className={`bg-black ${horizontal ? "w-px h-[5px]" : "w-[5px] h-px"}`} />
     ))}
   </div>;
 }
@@ -25,83 +29,85 @@ export default function Slider({
   value,
   label,
   onChange,
-  height = 150,
+  horizontal = false,
+  ariaLabel,
+  disabled = false,
 }: SliderProps) {
   const trackRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = React.useState(false);
+  const [active, setActive] = useState(false);
 
-  // Calculate knob position (0 at bottom, 1 at top)
-  const percent = (value - min) / (max - min);
-  const knobPosition = height - percent * height - 8; // 8 is half knob height
+  const fraction = (value - min) / (max - min);
+  const knobPosition = horizontal
+    ? { left: `calc(${fraction * 100}% - 8px)` } // 8 is half the knob
+    : { top: `${HEIGHT - fraction * HEIGHT - 8}px` };
 
-  // Handle click or drag on track
-  const handleTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const setFromMouse = (e: { clientX: number; clientY: number }) => {
     if (!trackRef.current) return;
     const rect = trackRef.current.getBoundingClientRect();
-    const y = e.clientY - rect.top;
-    const newPercent = 1 - y / height;
-    const newValue = Math.round(min + newPercent * (max - min));
-    onChange(Math.max(min, Math.min(max, newValue)));
+    const position = horizontal
+      ? (e.clientX - rect.left) / rect.width
+      : 1 - (e.clientY - rect.top) / rect.height;
+    onChange(Math.round(min + clamp(position) * (max - min)));
   };
 
-  // Handle knob drag
-  const handleKnobDrag = (e: React.MouseEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startValue = value;
+  const handleTrackClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (!disabled) setFromMouse(e);
+  };
 
-    const onMove = (moveEvent: MouseEvent) => {
-      if (!trackRef.current) return;
-      const rect = trackRef.current.getBoundingClientRect();
-      let deltaY = moveEvent.clientY - rect.top;
-      let percent = 1 - deltaY / height;
-      percent = Math.max(0, Math.min(1, percent));
-      const newValue = Math.round(min + percent * (max - min));
-      onChange(newValue);
-    };
+  const handleKnobDrag = (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (disabled) return;
 
     const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mousemove", setFromMouse);
       window.removeEventListener("mouseup", onUp);
       setActive(false);
     };
 
-    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mousemove", setFromMouse);
     window.addEventListener("mouseup", onUp);
 
     setActive(true);
   };
 
   return (
-    <div className="flex flex-col items-center m-2">
-      <div className="text-center mb-1">
-        {label}
-      </div>
+    <div className={horizontal ? "flex-1" : "flex flex-col items-center m-2"}>
+      {label && (
+        <div className="text-center mb-1 w-16 whitespace-nowrap">
+          {label}
+        </div>
+      )}
       <div
-        className={`slider ${active ? "active" : ""}`}
-        style={{ height: `${height}px` }}
+        className={`slider ${horizontal ? "horizontal" : ""} ${active ? "active" : ""} ${disabled ? "opacity-50" : ""}`}
+        style={horizontal ? undefined : { height: HEIGHT }}
         onMouseDown={handleTrackClick}
       >
-        <Ticks />
+        <Ticks horizontal={horizontal} />
         <div
           ref={trackRef}
-          className="slider-track mx-3"
+          className={`slider-track ${horizontal ? "my-3" : "mx-3"}`}
         >
           <div
             className="slider-knob"
-            style={{
-              top: `${knobPosition}px`,
-            }}
+            style={knobPosition}
             onMouseDown={handleKnobDrag}
             tabIndex={0}
+            onKeyDown={(e) => {
+              const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10 }[e.key];
+              if (!step || disabled) return;
+              e.preventDefault();
+              onChange(clamp(value + step, min, max));
+            }}
             role="slider"
+            aria-label={ariaLabel}
             aria-valuenow={value}
             aria-valuemin={min}
             aria-valuemax={max}
-            aria-orientation="vertical"
+            aria-orientation={horizontal ? "horizontal" : "vertical"}
           />
         </div>
-        <Ticks />
+        <Ticks horizontal={horizontal} />
       </div>
     </div>
   );
