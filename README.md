@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Nuclear Reactor Simulator
 
-## Getting Started
+A playable, high-level nuclear power plant simulator that runs in your browser.
 
-First, run the development server:
+![The control room with the plant feeding the grid](screenshots/full-plant.png)
+
+## Goals
+
+- **Be fun.** Offer full control room to play with, see the simulation react to your actions without feeling too overwhelming.
+- **Feel real without necessarily being accurate.** The plant loosely reacts the way you would expect a real one to, but the physics are simplified.
+- **Teach how nuclear power plants work** (or at least the basics).
+
+This is a toy for learning, not an engineering tool.
+
+## Getting started
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). The interface is designed for a desktop-sized window.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Things to try
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Start the reactor and power the grid
 
-## Learn More
+The **Startup** scenario begins with the reactor shut down. The **Guide** tab checks off each step as you complete it, from starting the coolant pumps to meeting the grid's demand.
 
-To learn more about Next.js, take a look at the following resources:
+![The startup checklist halfway through](screenshots/startup.png)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### Catch the wave
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Before the generator can connect, it has to turn at 3000 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then follow the demand as it changes through the day: produce far too much and the generator is pushed out of phase and disconnects.
 
-## Deploy on Vercel
+![Generator and grid waves lined up](screenshots/grid-sync.png)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+### Shape the core
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Switch the rods to **Independent** and move each group on its own. The core map shows the neutron flux, fuel temperature or rod positions, and the **Reactivity** tab shows what is pushing the chain reaction up or down.
+
+![Rod groups at different depths, with the reactivity balance](screenshots/rod-control.png)
+
+### Get poisoned by xenon
+
+Run at full power, press **SCRAM**, and speed up the clock. Xenon keeps building up after the shutdown and absorbs neutrons, which makes restarting harder until it decays.
+
+![Xenon at 154% of normal, three hours after a SCRAM](screenshots/xenon.png)
+
+### Survive a blackout
+
+In the **Blackout** scenario, the grid fails at full power and the diesel generator is not lined up. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool.
+
+![Station blackout: pumps stopped, steam generators venting](screenshots/blackout.png)
+
+### Melt it down
+
+Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 10x. The steam generators boil dry, the coolant overheats, and about a minute later you get to see this:
+
+| Fuel damage                                                       | Meltdown                                                   |
+| ----------------------------------------------------------------- | ---------------------------------------------------------- |
+| ![Fuel temperature map glowing](screenshots/fuel-damage.png) | ![The core meltdown screen](screenshots/meltdown.png) |
+
+### Let things go wrong
+
+Turn on **Random events** while connected to the grid. Pumps fail, control rods get stuck, the weather changes and the grid occasionally disappears.
+
+## What is simulated
+
+- **Reactor:** delayed neutrons, control rods, fuel and coolant temperature feedback, xenon and decay heat
+- **Four coolant loops**, each with its own pump and steam generator
+- **Turbine and generator:** speed, grid phase and load angle
+- **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
+- **Protection systems** that trip the reactor or turbine when a limit is crossed
+
+One second at 1x speed is one minute on the plant clock. Slow processes such as xenon follow that clock, while pumps, rods and temperatures respond in real time so the plant stays playable.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| `src/simulation` | The plant model in plain TypeScript, plus the React hook that runs it |
+| `src/components` | Control panels, core map and charts |
+| `src/components/displays` | The tabs in the central display |
+| `src/app` | The Next.js page, styles and font |
+
+Built with [Next.js](https://nextjs.org), React, TypeScript and Tailwind CSS. The font is W95FA by Alina Sava, under the SIL Open Font License.
