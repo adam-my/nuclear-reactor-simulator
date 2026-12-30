@@ -1,7 +1,9 @@
 import Terms from "@/components/term";
-import { guide } from "@/simulation/guide";
+import { CoachContext } from "@/components/coach";
+import { guide, type GuideStep } from "@/simulation/guide";
+import type { Training } from "@/simulation/missions";
 import { Plant } from "@/simulation/plant";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 const ABBREVIATIONS = [
   "RCP: reactor coolant pump",
@@ -33,8 +35,18 @@ const ACCIDENT_ABBREVIATIONS = [
   "RCP: reactor coolant pump",
 ];
 
+/** The tasks so far, to read again. Explanations of the open one would give the answer away. */
+function missionSteps({ mission, index, explaining }: Training): { title: string; steps: GuideStep[] } {
+  const steps = mission.tasks.map((t, i) => {
+    const done = i < index || (i === index && explaining);
+    return { title: t.title, how: i <= index ? t.text : "Comes later.", why: done && t.kind !== "read" ? t.why : "", done };
+  });
+  return { title: mission.title, steps };
+}
+
 export default function Guide({ plant }: { plant: Plant }) {
-  const { title, steps } = guide(plant);
+  const training = useContext(CoachContext);
+  const { title, steps } = training ? missionSteps(training) : guide(plant);
   const open = steps.findIndex((s) => !s.done);
   const [picked, setPicked] = useState<number | null>(null);
   const current = picked ?? (open < 0 ? steps.length - 1 : open);

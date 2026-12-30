@@ -78,6 +78,8 @@ export class Turbine {
    * angle: the more power the generator delivers, the further its rotor runs ahead.
    */
   phase = 0;
+  /** Phase error when the breaker was last closed by hand, degrees. */
+  syncAngle: number | null = null;
   /** Frequency of the grid the generator is or can be connected to, Hz. */
   gridFrequency = GRID_FREQUENCY;
 
@@ -141,6 +143,7 @@ export class Turbine {
 
   /** Locks the generator to the grid. It starts without load and then ramps up to the target. */
   connect() {
+    this.syncAngle = this.phase;
     this.breaker = true;
     this.island = false;
     this.setpoint = 0;

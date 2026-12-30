@@ -2,6 +2,7 @@ import { BoronMode, Plant } from "@/simulation/plant";
 import { FASTEST_RAMP, SYNC_RPM } from "@/simulation/turbine";
 import { Act } from "@/simulation/use-simulation";
 import Checkbox from "./checkbox";
+import { useCoach } from "./coach";
 import Slider from "./slider";
 
 /** Load change per second. The EPR is designed for 5% per minute above half load and 2.5% below. */
@@ -28,6 +29,7 @@ type Props = {
 
 export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
   const { turbine } = plant;
+  const coach = useCoach();
   return (
     <div className="flex mt-4 gap-2">
       <div className="inset-panel !p-2 flex-1 flex flex-col gap-1">
@@ -35,7 +37,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
           <p className="whitespace-nowrap" data-tip="Electric power the turbine should make, in % of the rated output. The steam valves open or close at the chosen rate until it is reached.">
             Turbine load {turbine.breaker ? `(now ${Math.round(turbine.reference * 100)}%)` : ""}
           </p>
-          <div className="flex gap-1 items-center text-sm" data-tip="How much the load may change per minute. The EPR is designed for 5% per minute above half load, 2.5% below, and steps of 10%.">
+          <div {...coach("rate", "flex gap-1 items-center text-sm")} data-tip="How much the load may change per minute. The EPR is designed for 5% per minute above half load, 2.5% below, and steps of 10%.">
             <span className="whitespace-nowrap">Rate</span>
             {RAMPS.map((r) => (
               <button key={r.label} className={`btn narrow !px-1.5 !py-0 ${turbine.ramp === r.ramp ? "selected" : ""}`} onClick={() => act((p) => { p.turbine.ramp = r.ramp; })}>
@@ -46,25 +48,27 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         </div>
         <div className="flex items-center gap-3">
           <button
-            className={`btn narrow whitespace-nowrap ${plant.remoteDispatch ? "selected" : ""}`}
+            {...coach("follow", `btn narrow whitespace-nowrap ${plant.remoteDispatch ? "selected" : ""}`)}
             data-tip="Let the grid operator set the load, so that output follows demand. Keeps room for primary and secondary control if they are on. Moving the slider takes it back."
             onClick={() => act((p) => { p.remoteDispatch = true; })}
           >
             Follow grid
           </button>
-          <Slider
-            horizontal
-            ariaLabel="Turbine load"
-            min={0}
-            max={100}
-            value={Math.round(turbine.target * 100)}
-            onChange={(v) => act((p) => p.setLoad(v / 100))}
-            disabled={turbine.tripped}
-          />
+          <div {...coach("load", "flex-1 flex")}>
+            <Slider
+              horizontal
+              ariaLabel="Turbine load"
+              min={0}
+              max={100}
+              value={Math.round(turbine.target * 100)}
+              onChange={(v) => act((p) => p.setLoad(v / 100))}
+              disabled={turbine.tripped}
+            />
+          </div>
           <div className="scrn text-lime w-14 h-10 shrink-0 flex items-center justify-center">{Math.round(turbine.target * 100)}%</div>
         </div>
       </div>
-      <div className="inset-panel !p-2 flex flex-col gap-1">
+      <div {...coach("sync", "inset-panel !p-2 flex flex-col gap-1")}>
         <p>Main breaker</p>
         <div className="flex gap-1 items-center">
           <button
@@ -78,7 +82,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
           <span className="text-sm w-11 text-center">{turbine.breaker ? "Closed" : "Open"}</span>
         </div>
       </div>
-      <div className="inset-panel !p-2 flex flex-col gap-1">
+      <div {...coach("boron", "inset-panel !p-2 flex flex-col gap-1")}>
         <p className="flex justify-between" data-tip="Reactor boron and water makeup system (RBWMS). Boron in the primary water absorbs neutrons evenly across the core. Use it for slow changes such as xenon, and the rods for quick ones.">
           <span>Boron{plant.boronMode === "auto" && plant.boronAction !== "hold" ? ` (${plant.boronAction})` : ""}</span><span>{Math.round(plant.reactor.boron)} ppm</span>
         </p>
@@ -91,10 +95,10 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         </div>
       </div>
       <div className="inset-panel !p-2 w-40 flex flex-col justify-between text-sm">
-        <div data-tip="Trip the reactor automatically when a safety limit is crossed. Turn it off at your own risk.">
+        <div {...coach("options")} data-tip="Trip the reactor automatically when a safety limit is crossed. Turn it off at your own risk.">
           <Checkbox label="Auto protection" checked={plant.autoProtection} onChange={(on) => act((p) => { p.autoProtection = on; })} />
         </div>
-        <div data-tip="Equipment breaks and the weather changes while you are on the grid.">
+        <div {...coach("options")} data-tip="Equipment breaks and the weather changes while you are on the grid.">
           <Checkbox label="Random events" checked={plant.randomEvents} onChange={(on) => act((p) => { p.randomEvents = on; })} />
         </div>
         <Checkbox label="Alarm sound" checked={sound} onChange={setSound} />

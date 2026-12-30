@@ -1,5 +1,6 @@
 import { HOUR } from "./clock";
 import { OFFSET_BAND } from "./control";
+import { RATED_ELECTRIC } from "./epr";
 import { FREQUENCY_RANGE } from "./grid";
 import { COLD_SHUTDOWN, Plant, SPLIT_TIME } from "./plant";
 import { RHR_PRESSURE, RHR_TEMP } from "./safeguards";
@@ -13,8 +14,20 @@ export function guide(p: Plant): { title: string; steps: GuideStep[] } {
   if (p.scenario === "leak") return { title: "Small break checklist", steps: leakSteps(p) };
   if (p.scenario === "tube") return { title: "Tube rupture checklist", steps: tubeSteps(p) };
   if (p.scenario === "split") return { title: "Grid split checklist", steps: splitSteps(p) };
+  if (p.scenario === "power") return { title: "Full power", steps: powerSteps(p) };
   if (p.scenario === "blackout") return { title: "Blackout checklist", steps: blackoutSteps(p) };
   return { title: "Startup checklist", steps: startupSteps(p) };
+}
+
+function powerSteps(p: Plant): GuideStep[] {
+  return [
+    {
+      title: "Match the demand",
+      how: "The Grid tab shows what the grid needs. Set the turbine load to match it within 5%, or press Follow grid.",
+      why: "Electricity is made in the same second as it is used. Other plants have to make up for whatever you deliver too much or too little.",
+      done: p.turbine.breaker && Math.abs(p.surplus) < 0.05 * RATED_ELECTRIC,
+    },
+  ];
 }
 
 export function startupSteps(p: Plant): GuideStep[] {

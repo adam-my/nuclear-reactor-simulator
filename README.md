@@ -21,11 +21,31 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000). The interface is designed for a desktop-sized window.
 
+## Learn to operate it
+
+The menu opens with an **operator course**: short missions that each teach a few controls. One task at a time stays on top of the screen, whichever tab is open. The control it needs lights up, and controls that have not been taught yet are locked. After each task you read what just happened and why. Some tasks ask you to predict what the plant will do.
+
+![The menu with five missions, challenges and free play](screenshots/menu.png)
+
+| Mission | You learn |
+| --- | --- |
+| 1. First shift | Turbine load, clock, screens |
+| 2. Hands on the rods | Moving the control rods yourself, coolant temperature |
+| 3. Wake the reactor | Startup, turbine, synchronising |
+| 4. The lines go down | Breaker, alarms, bypass, load rate |
+| 5. Lights out | Decay heat, diesel, emergency pumps |
+
+Each mission has three stars: one for finishing it and two for doing it well. They are kept in your browser. **Challenges** and **Free play** unlock every control from the start.
+
+![A mission: the task on top, the control to use lit up, the rest locked](screenshots/mission.png)
+
 ## Things to try
+
+Pick these scenarios from the **Menu**, under Challenges or Free play.
 
 ### Start the reactor and power the grid
 
-The **Startup** scenario begins with the reactor shut down. The **Guide** tab checks off each step as you complete it, from starting the coolant pumps to meeting the grid's demand.
+The **Startup** scenario begins with the reactor shut down. The top of the screen shows the next step, and the **Guide** tab checks them off and explains them, from starting the coolant pumps to meeting the grid's demand.
 
 ![The startup checklist halfway through](screenshots/startup.png)
 
@@ -135,7 +155,7 @@ At 1x everything happens in real time: pumps stop within seconds, a load change 
 
 | Path | Contents |
 | --- | --- |
-| `src/simulation` | The plant model in plain TypeScript, plus the React hook that runs it |
+| `src/simulation` | The plant model and the missions in plain TypeScript, plus the React hook that runs them |
 | `tests` | Physics checks, run with `npm test` |
 | `docs` | Sources and assumptions |
 | `src/components` | Control panels, core map and charts |

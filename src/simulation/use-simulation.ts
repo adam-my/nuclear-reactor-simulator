@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { type Mission, Training } from "./missions";
 import { Plant, ScenarioId } from "./plant";
 import type { RodSet } from "./reactor";
+import { saveStars } from "./progress";
 
 const TICK = 100; // ms
 
@@ -20,13 +22,18 @@ function beep(context: AudioContext, frequency: number) {
   osc.stop(context.currentTime + 0.15);
 }
 
-/** The plant is mutated in place, so every change must go through `act` to trigger a render. */
-export function useSimulation() {
+/**
+ * The plant is mutated in place, so every change must go through `act` to trigger a render.
+ * @param display the tab that the operator has open  @param menu the menu covers the control room, so time stands still
+ */
+export function useSimulation(display: string, menu: boolean) {
   const [plant, setPlant] = useState(() => new Plant("standby"));
+  const [training, setTraining] = useState<Training | null>(null);
   const [speed, setSpeed] = useState(1);
   const [sound, setSound] = useState(true);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   const audio = useRef<AudioContext | null>(null);
+  const halted = speed === 0 || menu || !!training?.over;
 
   useEffect(() => {
     let last = performance.now();
@@ -35,13 +42,23 @@ export function useSimulation() {
       // A throttled background tab must not cause a giant jump.
       const elapsed = Math.min(1, (now - last) / 1000);
       last = now;
-      if (speed === 0) return;
+      if (halted) return;
       // Give the operator time to react when something goes wrong.
       if (plant.advanceUntilAlert(elapsed * speed)) setSpeed(1);
       refresh();
     }, TICK);
     return () => clearInterval(timer);
-  }, [plant, speed]);
+  }, [plant, speed, halted]);
+
+  // After every render, because both the plant and the open tab can complete a task.
+  useEffect(() => {
+    if (!training?.observe(plant, { display })) return;
+    if (training.explaining) {
+      setSpeed((s) => Math.min(s, 1));
+      if (sound && audio.current) beep(audio.current, 1320);
+    }
+    refresh();
+  });
 
   // Browsers only allow audio after the first interaction.
   useEffect(() => {
@@ -51,7 +68,7 @@ export function useSimulation() {
   }, []);
 
   useEffect(() => {
-    if (!sound || speed === 0) return;
+    if (!sound || halted) return;
     let beat = 0;
     const timer = setInterval(() => {
       beat++;
@@ -61,7 +78,7 @@ export function useSimulation() {
       else if (beat % 3 === 0) beep(audio.current, 440);
     }, 700);
     return () => clearInterval(timer);
-  }, [plant, sound, speed]);
+  }, [plant, sound, halted]);
 
   const act = useCallback<Act>((command) => {
     if (!plant.meltdown) command(plant);
@@ -75,8 +92,31 @@ export function useSimulation() {
       next.randomEvents = old.randomEvents;
       return next;
     });
+    setTraining(null);
     setSpeed(1);
   }, []);
 
-  return { plant, act, start, speed, setSpeed, sound, setSound };
+  const begin = useCallback((mission: Mission) => {
+    const next = new Plant(mission.scenario);
+    mission.setup?.(next);
+    setPlant(next);
+    setTraining(new Training(mission));
+    setSpeed(1);
+  }, []);
+
+  const answer = (choice: number) => {
+    training?.answer(choice);
+    refresh();
+  };
+
+  const next = () => {
+    training?.next();
+    if (training?.finished) saveStars(training.mission.id, training.stars);
+    refresh();
+  };
+
+  /** Goes on without a mission, in the plant as it is. */
+  const leave = () => setTraining(null);
+
+  return { plant, act, start, training, begin, answer, next, leave, speed, setSpeed, sound, setSound };
 }

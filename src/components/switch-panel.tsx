@@ -3,7 +3,12 @@ import { Pump, Valve } from "@/simulation/fluid";
 import { Plant } from "@/simulation/plant";
 import { fullName } from "@/simulation/glossary";
 import { Act } from "@/simulation/use-simulation";
+import type { ControlId } from "@/simulation/missions";
+import { useCoach } from "./coach";
 import Switch from "./switch";
+
+/** Switches that are taught on their own. All others belong together. */
+const LESSONS: Record<string, ControlId> = { ACP: "acp", EFWP: "efwp", MSRT: "msrt", EDG: "edg" };
 
 type Props = { plant: Plant; act: Act };
 type Item = {
@@ -29,6 +34,7 @@ function lamp({ pump, valve, venting }: Item) {
 
 export default function SwitchPanel({ plant, act }: Props) {
   const { sgs, feedPumps, cooling } = plant;
+  const coach = useCoach();
   const columns: Item[][] = [
     [
       ...sgs.map((sg, i) => ({ name: `RCP-${i + 1}`, pump: sg.pump, help: `Moves water from the core to SG-${i + 1} and back.` })),
@@ -59,7 +65,7 @@ export default function SwitchPanel({ plant, act }: Props) {
           {items.map((item, i) => {
             const { color, text } = lamp(item);
             return (
-              <div key={item.name} className={i ? "mt-2" : ""} data-tip={`${item.title ?? fullName(item.name)}\n${item.help} ${text}.`}>
+              <div key={item.name} {...coach(LESSONS[item.name] ?? "pumps", i ? "mt-2" : "")} data-tip={`${item.title ?? fullName(item.name)}\n${item.help} ${text}.`}>
                 <p className="flex items-center gap-2">
                   {item.name}
                   <span className="lamp" style={{ backgroundColor: color }} role="img" aria-label={text} />

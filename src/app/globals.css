@@ -40,9 +40,13 @@ body {
   initial-value: 0px;
 }
 
-/* Fixed size panel (1738 x 990), shrunk to fit smaller windows. */
+/* Fixed size panel (1738 x 990) and the dialogs on top of it, shrunk to fit smaller windows. */
 .control-room {
   width: 1738px;
+}
+
+.control-room,
+.fit {
   /* Window minus the body padding, and a scroll bar's width at the side */
   --fit-width: calc(100vw - 48px);
   --fit-height: calc(100vh - 32px);
@@ -199,6 +203,22 @@ img {
   background-color: var(--status-color);
 }
 
+/* Not taught yet. The element is inert as well. */
+.locked {
+  opacity: 0.25;
+}
+
+/* What the present task is about. */
+@keyframes spot-pulse {
+  50% { outline-color: transparent; }
+}
+
+.spot {
+  outline: 3px solid yellow;
+  outline-offset: 2px;
+  animation: spot-pulse 1.2s infinite;
+}
+
 .lamp {
   display: inline-block;
   width: 10px;
@@ -207,6 +227,10 @@ img {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .spot {
+    animation: none;
+  }
+
   .status-cell.warning,
   .status-cell.error {
     animation: none;
