@@ -6,9 +6,11 @@ import Core from "@/components/displays/core";
 import FlowDiagram from "@/components/displays/flow-diagram";
 import Grid from "@/components/displays/grid";
 import Guide from "@/components/displays/guide";
+import Instructor from "@/components/displays/instructor";
 import Overview from "@/components/displays/overview";
 import Primary from "@/components/displays/primary";
 import ReactivityBalance from "@/components/displays/reactivity";
+import Safety from "@/components/displays/safety";
 import Trends from "@/components/displays/trends";
 import EventLog from "@/components/event-log";
 import RodIndicator from "@/components/rod-indicator";
@@ -33,6 +35,8 @@ const DISPLAYS = [
   { label: "Trends", component: Trends },
   { label: "Reactivity", component: ReactivityBalance },
   { label: "Grid", component: Grid },
+  { label: "Safety", component: Safety },
+  { label: "Instructor", component: Instructor },
 ];
 
 const SPEEDS = [0, 1, 10, 60, 600];
@@ -54,7 +58,7 @@ export default function Home() {
           <div className={`scrn p-4 w-44 text-center ${TONES[status.tone]}`}>{status.text}</div>
           <div className="flex">
             {SCENARIOS.map((s) => (
-              <button key={s.id} className="btn" data-tip={`Start over. ${s.help}`} onClick={() => start(s.id)}>{s.label}</button>
+              <button key={s.id} className="btn !px-3" data-tip={`Start over. ${s.help}`} onClick={() => start(s.id)}>{s.label}</button>
             ))}
           </div>
         </div>
@@ -102,11 +106,11 @@ export default function Home() {
             <SwitchPanel plant={plant} act={act} />
           </div>
           <div className="mt-4 h-80">
-            <Display plant={plant} range={range} setRange={setRange} />
+            <Display plant={plant} act={act} range={range} setRange={setRange} />
           </div>
-          <div className="flex mt-4 w-full gap-2">
+          <div className="flex mt-4 w-full gap-1">
             {DISPLAYS.map((d, i) => (
-              <button key={d.label} className={`btn w-24 !px-1 flex-1 ${i === display ? "selected" : ""}`} onClick={() => setDisplay(i)}>
+              <button key={d.label} className={`btn w-20 !px-0 flex-1 text-[15px] ${i === display ? "selected" : ""} ${d.component === Safety && plant.needsDiagnosis ? "text-darkred" : ""}`} onClick={() => setDisplay(i)}>
                 {d.label}
               </button>
             ))}
@@ -137,9 +141,9 @@ export default function Home() {
               The fuel reached {Math.round(reactor.peakFuelTemp)} K at {formatClock(plant.time)}.
               Even a shut down core makes decay heat. If nothing carries it away, it melts.
             </p>
-            <div className="flex gap-2 mt-4">
+            <div className="grid grid-cols-3 gap-2 mt-4">
               {SCENARIOS.map((s) => (
-                <button key={s.id} className="btn flex-1" onClick={() => start(s.id)}>{s.label}</button>
+                <button key={s.id} className="btn !px-1" onClick={() => start(s.id)}>{s.label}</button>
               ))}
             </div>
           </div>

@@ -11,6 +11,14 @@ const TERMS: Record<string, string> = {
   PZR: "Pressurizer",
   CWP: "Circulating water pump",
   EDG: "Emergency diesel generator",
+  SI: "Safety injection",
+  MHSI: "Medium head safety injection pump, delivers below 85 bar",
+  LHSI: "Low head safety injection pump, delivers below 20 bar",
+  EBS: "Extra borating system",
+  IRWST: "In-containment refuelling water storage tank",
+  RHR: "Residual heat removal",
+  PSV: "Pressurizer safety valve",
+  CHRS: "Containment heat removal system",
   RBWMS: "Reactor boron and water makeup system",
   SG: "Steam generator",
   P: "Control rod bank",
@@ -27,7 +35,7 @@ const TERMS: Record<string, string> = {
 
 /** Matches every glossary term in running text, with its number if it has one. */
 export const TERM_PATTERN =
-  /\b((?:RCP|FWV|MSIV|MFWP|CWP|SG)(?:-\d)?|P[1-5]|ACP|EFWP|MSB|MSRT|PZR|EDG|RBWMS|AO|Tavg|MWth|MWe|rpm|Hz|ppm|pcm)\b/;
+  /\b((?:RCP|FWV|MSIV|MFWP|CWP|SG)(?:-\d)?|P[1-5]|ACP|SI|MHSI|LHSI|EBS|IRWST|RHR|PSV|CHRS|EFWP|MSB|MSRT|PZR|EDG|RBWMS|AO|Tavg|MWth|MWe|rpm|Hz|ppm|pcm)\b/;
 
 /** Full name of an acronym such as "RCP-2", or undefined if it is not one. */
 export function fullName(term: string): string | undefined {

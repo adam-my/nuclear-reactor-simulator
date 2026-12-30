@@ -1,7 +1,8 @@
 import { HOUR } from "./clock";
 import { OFFSET_BAND } from "./control";
-import { Plant } from "./plant";
+import { COLD_SHUTDOWN, Plant } from "./plant";
 import { REFERENCE_XENON_OFFSET } from "./reactor";
+import { RHR_PRESSURE, RHR_TEMP } from "./safeguards";
 import { SYNC_RPM } from "./turbine";
 
 export type GuideStep = { title: string; how: string; why: string; done: boolean };
@@ -9,6 +10,8 @@ export type GuideStep = { title: string; how: string; why: string; done: boolean
 /** Checklist for the present scenario. Steps are evaluated live, so the first open one is what to do next. */
 export function guide(p: Plant): { title: string; steps: GuideStep[] } {
   if (p.scenario === "xenon") return { title: "Steady the core", steps: xenonSteps(p) };
+  if (p.scenario === "leak") return { title: "Small break checklist", steps: leakSteps(p) };
+  if (p.scenario === "tube") return { title: "Tube rupture checklist", steps: tubeSteps(p) };
   if (p.scenario === "blackout") return { title: "Blackout checklist", steps: blackoutSteps(p) };
   return { title: "Startup checklist", steps: startupSteps(p) };
 }
@@ -109,5 +112,94 @@ function blackoutSteps(p: Plant): GuideStep[] {
       why: "As long as there is water to boil, the fuel stays cool.",
       done: p.time > HOUR && p.gridAvailable && full && p.reactor.integrity === 1,
     },
+  ];
+}
+
+/** The last steps are the same after every leak. */
+function shutdownSteps(p: Plant, before: boolean): GuideStep[] {
+  const { safeguards } = p;
+  return [
+    {
+      title: "Connect residual heat removal",
+      how: `Wait for less than ${RHR_PRESSURE} bar and ${RHR_TEMP} K. If the pressure stays too high, switch off one MHSI pump at a time while the margin is above 40 K. Then press Connect RHR.`,
+      why: "Steam generators need boiling water, so they cannot cool below 100 °C. The LHSI pumps can: they pump the primary water through coolers.",
+      done: before && safeguards.rhr,
+    },
+    {
+      title: "Cold shutdown",
+      how: `Wait until the core outlet is below ${COLD_SHUTDOWN} K. 60x helps.`,
+      why: "Below 90 °C nothing boils any more, even without pressure. Now the repair can begin.",
+      done: p.coldShutdown,
+    },
+  ];
+}
+
+export function leakSteps(p: Plant): GuideStep[] {
+  const { safeguards, pressurizer: z } = p;
+  const injecting = p.siTime !== null && safeguards.mhsiFlow > 0;
+  const refilled = p.siTime !== null && p.time > p.siTime + 60 && p.voids === 0 && p.saturationMargin > 10;
+  const cooling = p.siTime !== null && (p.cooldown === "normal" || safeguards.rhr);
+  return [
+    {
+      title: "Notice the leak",
+      how: "Open the Safety tab. Watch the pressurizer level and the containment. The reactor trips by itself at 135 bar.",
+      why: "A hole of 20 cm² lets out 200 kg of water per second. The charging pumps can replace a tenth of that, so the pressure falls.",
+      done: p.leak !== null && p.reactor.scrammed,
+    },
+    {
+      title: "Safety injection",
+      how: "Nothing to press: at 115 bar SI starts and the steam pressure goes down to 60 bar. Wait until MHSI delivers.",
+      why: "The MHSI pumps only reach 85 bar. The steam generators have to cool the primary circuit first, which lowers its pressure. This is the partial cooldown, an EPR speciality.",
+      done: injecting,
+    },
+    {
+      title: "Keep cooling down",
+      how: "When the relief setpoint has reached 60 bar, set Cooldown to 50 K/h.",
+      why: "The lower the pressure, the less water leaves through the hole, and the more the pumps put in. Only two of four trains work today.",
+      done: cooling,
+    },
+    {
+      title: "Fill the circuit again",
+      how: "Watch the margin to boiling. It has to get above 10 K, and that takes about an hour at 10x or 60x.",
+      why: "As long as the water boils, there is steam in the pipes. The core stays covered as long as more than 62 t of the 290 t are left.",
+      done: (cooling && refilled) || safeguards.rhr,
+    },
+    ...shutdownSteps(p, cooling && z.pressure > 0),
+  ];
+}
+
+export function tubeSteps(p: Plant): GuideStep[] {
+  const leaking = p.sgs.filter((sg) => sg.tubes > 0);
+  const found = leaking.some((sg) => p.isContaminated(sg));
+  const isolated = leaking.length > 0 && leaking.every((sg) => sg.isolated);
+  const released = Math.round(p.sgs.reduce((total, sg) => total + sg.released, 0) / 1000);
+  const equal = isolated && p.reactor.scrammed && leaking.every((sg) => sg.leak < 1);
+  const quiet = equal && !p.siSignal && p.safeguards.mhsi.every((pump) => !pump.on);
+  return [
+    {
+      title: "Trip the reactor",
+      how: "Wait for the SG ACTIVITY alarm, then press Reactor trip.",
+      why: "28 kg of primary water per second flow into a steam generator. The charging pumps nearly keep up, so nothing trips by itself. As long as the turbine runs, the condenser holds back most of the activity.",
+      done: found && p.reactor.scrammed,
+    },
+    {
+      title: "Isolate the right steam generator",
+      how: "On the Safety tab, look for the one with activity and press its Isolate button.",
+      why: `Its steam is radioactive. Isolating shuts the steam and feedwater lines and sets its relief train to 100 bar, so that it stays shut. Released so far: ${released} t.`,
+      done: isolated,
+    },
+    {
+      title: "Stop the leak",
+      how: "Set Cooldown to Partial, and to 50 K/h when 60 bar are reached.",
+      why: "Water only leaks while the primary pressure is higher. The other three steam generators cool the primary circuit, until both sides are at the same pressure. The MHSI pumps give up at 85 bar, just below the 100 bar of the relief train. That is no coincidence.",
+      done: equal,
+    },
+    {
+      title: "Take back control",
+      how: "When the margin is above 20 K and the pressurizer has water, press Reset SI and switch off all MHSI and LHSI pumps.",
+      why: "The pumps would hold the pressure at 85 bar. Now water may flow back from the steam generator. It has no boron in it, so keep an eye on the ppm and borate if you like.",
+      done: quiet || p.safeguards.rhr,
+    },
+    ...shutdownSteps(p, isolated),
   ];
 }

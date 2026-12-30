@@ -18,6 +18,21 @@ const ABBREVIATIONS = [
   "AO: axial offset, top against bottom",
 ];
 
+const ACCIDENT_ABBREVIATIONS = [
+  "SI: safety injection",
+  "MHSI: medium head injection, below 85 bar",
+  "LHSI: low head injection, below 20 bar",
+  "RHR: residual heat removal",
+  "IRWST: water tank in the containment",
+  "EBS: extra borating system",
+  "MSRT: main steam relief train",
+  "MSB: main steam bypass (automatic)",
+  "EFWP: emergency feedwater pump",
+  "PSV: pressurizer safety valve",
+  "CHRS: containment heat removal (spray)",
+  "RCP: reactor coolant pump",
+];
+
 export default function Guide({ plant }: { plant: Plant }) {
   const { title, steps } = guide(plant);
   const open = steps.findIndex((s) => !s.done);
@@ -44,7 +59,7 @@ export default function Guide({ plant }: { plant: Plant }) {
         <p className="text-sm text-yellow"><Terms>{step.how}</Terms></p>
         <p className="text-sm"><Terms>{step.why}</Terms></p>
         <div className="mt-auto text-xs text-[#ccc] leading-4 grid grid-cols-2 gap-x-4">
-          {ABBREVIATIONS.map((text) => <p key={text}><Terms>{text}</Terms></p>)}
+          {(plant.scenario === "leak" || plant.scenario === "tube" ? ACCIDENT_ABBREVIATIONS : ABBREVIATIONS).map((text) => <p key={text}><Terms>{text}</Terms></p>)}
         </div>
       </div>
     </div>

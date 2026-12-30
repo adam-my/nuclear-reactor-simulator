@@ -1,5 +1,5 @@
 import {
-  CORE_INLET, CORE_OUTLET, HEATER_POWER, HOT_SIDE_CAPACITY, MEAN_COOLANT, NO_LOAD_TEMP, PRESSURIZER_VOLUME, PRIMARY_DESIGN_PRESSURE,
+  CORE_INLET, CORE_OUTLET, HEATER_POWER, MEAN_COOLANT, NO_LOAD_TEMP, PRESSURIZER_VOLUME, PRIMARY_DESIGN_PRESSURE,
   PRIMARY_PRESSURE, PRIMARY_VOLUME,
 } from "./epr";
 import {
@@ -16,17 +16,23 @@ const HEATER_MIN_LEVEL = 0.17; // heaters switch off before they run dry
 const FULL_POWER_LEVEL = 0.565;
 
 /**
- * Share of the loop water that is lost when the core starts to run dry and when it is dry.
- * PCTRAN: 90 of 180 m3 lie above the fuel, the core itself takes up 7 m2 x 3.67 m.
+ * Primary water left when the top of the core runs dry, and when all of it is dry, kg. [PCSR 14.5] gives the lowest mass
+ * and level for ten break sizes: the core stays covered with 65 t and does not with 59 t, and the level reaches the bottom
+ * of the fuel at 28 t. The bubbles in boiling water keep the top wet a little longer than the collapsed level suggests.
  */
-const UNCOVERY_STARTS = 0.5;
-const UNCOVERY_ENDS = 0.643;
+export const CORE_COVERED = 62_000;
+const CORE_DRY = 28_000;
 
 // Assumptions, no published EPR value found.
 const SPRAY_FLOW = 40; // kg/s, typical of a PWR with four loops
+const AUXILIARY_SPRAY = 0.15; // of SPRAY_FLOW, from the charging pumps
 const SAFETY_OPENS = 174; // bar, so that the valves are fully open at the design pressure
 const SAFETY_CAPACITY = 250; // kg/s of steam just below the design pressure. At that pressure they are never too small.
-const CVCS_CAPACITY = 10; // kg/s the level controller can add or remove
+const CVCS_CAPACITY = 10; // kg/s the level controller can add or remove, equal to the letdown flow [PCSR 14.1]
+const CHARGING_CAPACITY = 24; // kg/s that both charging pumps add once the letdown line is shut. 20 to 27 [PCSR 14.1]
+export const LETDOWN_ISOLATION = 0.12; // level [PCSR 14.1]
+const BLEED_CAPACITY = 250; // kg/s of steam at the design pressure, three valves of 300 t/h [PCSR 14.1]
+const BLEED_WATER = 375; // kg/s of water at the design pressure, 450 t/h each
 
 const FLASH_TIME = 1; // s, how quickly overheated water boils off
 /** Smallest steam bubble, m3. Below it the circuit counts as full of water. */
@@ -54,10 +60,27 @@ export type PressurizerInputs = {
   /** Mean temperature on the hot and cold side of the loops, K. */
   hot: number;
   cold: number;
+  /** Pressure that heaters and spray aim for, bar. */
+  target: number;
   /** Fraction of nominal flow in the loops, which drives the spray. */
   flow: number;
   heaterPower: boolean;
   chargingPower: boolean;
+  /** Letdown and charging lines shut by the protection system. */
+  letdownIsolated: boolean;
+  chargingIsolated: boolean;
+  /** Water that enters the loops (safety injection) minus the water that leaves (break, tube leak), kg/s. */
+  inflow: number;
+  /** Steam that leaves through a break, kg/s. */
+  steamOut: number;
+  /** Heat that the steam generators take out of steam in the loops, MW. */
+  condensing: number;
+  /** How far the operator holds the safety valves open, 0..1. */
+  bleed: number;
+  /** Heat stored by the water on the hot side, MJ/K. */
+  hotCapacity: number;
+  /** Pressure outside a break: the circuit cannot fall below it. */
+  outside: number;
 };
 
 /**
@@ -82,6 +105,11 @@ export class Pressurizer {
   spray = 0; // 0..1
   /** Steam or water leaving through the safety valves, kg/s. */
   safetyFlow = 0;
+  breakSteam = 0;
+  /** Part of it that is water. */
+  safetyWater = 0;
+  /** Water that boiled in the loops minus steam that condensed there, kg/s. */
+  boiled = 0;
   /** Net flow the chemical and volume control system adds, kg/s. */
   makeup = 0;
 
@@ -102,28 +130,43 @@ export class Pressurizer {
     return saturationTemp(this.pressure);
   }
 
+  /** Water in the whole circuit, kg. */
+  get water() {
+    return this.totalMass - this.steam;
+  }
+
+  /** Share of the loops that has lost its water, 0..1. */
+  voids(hot: number, cold: number) {
+    return clamp(this.voidMass(hot, cold) / loopMass(hot, cold));
+  }
+
   /** Water missing from the loops once the pressurizer has run empty, kg. */
   private voidMass(hot: number, cold: number) {
+    if (this.liquid > 1) return 0; // the loops stay full as long as there is water above them
     return Math.max(0, loopMass(hot, cold) + this.liquid + this.steam - this.totalMass);
   }
 
   /** Part of the core that has lost its water, 0..1. The core is the last place to run dry. */
-  uncovered(hot: number, cold: number) {
-    const missing = this.voidMass(hot, cold) / loopMass(hot, cold);
-    return clamp((missing - UNCOVERY_STARTS) / (UNCOVERY_ENDS - UNCOVERY_STARTS));
+  get uncovered() {
+    return clamp((CORE_COVERED - this.water) / (CORE_COVERED - CORE_DRY));
   }
 
   /** @returns heat the loop water has spent on boiling, MJ */
-  step(dt: number, { hot, cold, flow, heaterPower, chargingPower }: PressurizerInputs) {
+  step(dt: number, inputs: PressurizerInputs) {
+    const { hot, cold, flow, heaterPower, chargingPower, letdownIsolated, chargingIsolated } = inputs;
     const boiling = this.boilingTemp;
     const water = liquidEnthalpy(boiling);
     const latent = steamEnthalpy(boiling) - water;
-    const error = this.pressure - PRIMARY_PRESSURE;
+    const error = this.pressure - inputs.target;
 
     this.heater = heaterPower && this.level > HEATER_MIN_LEVEL ? clamp(-error / HEATER_FULL) : 0;
-    this.spray = clamp((error - SPRAY_START) / (SPRAY_FULL - SPRAY_START)) * clamp(flow);
+    // Without coolant pumps the charging pumps can still spray a little.
+    const driven = clamp(Math.max(flow, chargingPower ? AUXILIARY_SPRAY : 0));
+    this.spray = clamp((error - SPRAY_START) / (SPRAY_FULL - SPRAY_START)) * driven;
     // Full correction when the level is 5% off.
-    this.makeup = chargingPower ? CVCS_CAPACITY * clamp((levelProgram((hot + cold) / 2) - this.level) / 0.05, -1, 1) : 0;
+    const wanted = clamp((levelProgram((hot + cold) / 2) - this.level) / 0.05, -1, 1);
+    const charging = chargingIsolated ? 0 : letdownIsolated ? CHARGING_CAPACITY : CVCS_CAPACITY;
+    this.makeup = chargingPower ? wanted * (wanted > 0 ? charging : letdownIsolated ? 0 : CVCS_CAPACITY) : 0;
 
     // The spray condenses steam until its droplets are as hot as the steam.
     const spray = SPRAY_FLOW * this.spray;
@@ -131,10 +174,21 @@ export class Pressurizer {
     const condensed = Math.min((spray * (water - liquidEnthalpy(cold))) / latent, available);
     const flashed = Math.max(0, (this.liquid * (this.enthalpy - water)) / latent / FLASH_TIME);
     const opening = clamp((this.pressure - SAFETY_OPENS) / (PRIMARY_DESIGN_PRESSURE - SAFETY_OPENS));
-    this.safetyFlow = Math.min(SAFETY_CAPACITY * opening, available);
+    const head = Math.max(0, this.pressure - inputs.outside) / PRIMARY_DESIGN_PRESSURE;
+    // A full pressurizer lets out water.
+    const full = clamp((this.level - 0.95) / 0.05);
+    const relieved = SAFETY_CAPACITY * opening + (1 - full) * BLEED_CAPACITY * inputs.bleed * head;
+    this.safetyWater = full * BLEED_WATER * inputs.bleed * Math.sqrt(head);
+    const reflux = Math.min(inputs.condensing / latent, available);
+    const demand = relieved + inputs.steamOut;
+    const share = demand > available ? available / demand : 1;
+    this.safetyFlow = relieved * share + this.safetyWater;
+    /** Steam that really left through the break. */
+    this.breakSteam = inputs.steamOut * share;
 
-    this.steam += (flashed - condensed - this.safetyFlow) * dt;
-    this.totalMass += (this.makeup - this.safetyFlow) * dt;
+    this.steam += (flashed - condensed - reflux - demand * share) * dt;
+    this.totalMass += (this.makeup + inputs.inflow - this.breakSteam - this.safetyFlow) * dt;
+    this.boiled = -reflux;
 
     // Whatever does not fit into the loops ends up here.
     const loops = loopMass(hot, cold);
@@ -146,11 +200,11 @@ export class Pressurizer {
     this.enthalpy = liquid > 1 ? energy / liquid : water;
     this.liquid = liquid;
 
-    return this.settle(dt, hot, cold);
+    return this.settle(dt, inputs);
   }
 
   /** Works out the pressure from the space that is left for the steam. */
-  private settle(dt: number, hot: number, cold: number) {
+  private settle(dt: number, { hot, cold, hotCapacity, outside }: PressurizerInputs) {
     const space = PRESSURIZER_VOLUME * (1 - this.level) + this.voidMass(hot, cold) / primaryDensity(cold);
     const bubble = Math.max(space, MIN_BUBBLE);
     const latent = (temp: number) => steamEnthalpy(temp) - liquidEnthalpy(temp);
@@ -160,14 +214,14 @@ export class Pressurizer {
       return (bubble * density - this.steam) / (1 - density / primaryDensity(cold));
     };
     // Heat left over if the hot water cools down to `temp` by boiling, MJ.
-    const surplus = (temp: number) => (hot - temp) * HOT_SIDE_CAPACITY - needed(temp) * latent(temp);
+    const surplus = (temp: number) => (hot - temp) * hotCapacity - needed(temp) * latent(temp);
 
     const squeezed = space < MIN_BUBBLE || this.steam / bubble > DESIGN_DENSITY;
     if (squeezed || (hot > DESIGN_BOILING && surplus(DESIGN_BOILING) >= 0)) {
       // At the design pressure the safety valves let out whatever does not fit: water if the pressurizer
       // is full, and the steam made by loop water that is above its boiling point.
       this.pressure = PRIMARY_DESIGN_PRESSURE;
-      const heat = Math.max(0, hot - DESIGN_BOILING) * HOT_SIDE_CAPACITY;
+      const heat = Math.max(0, hot - DESIGN_BOILING) * hotCapacity;
       const water = (bubble - space) * liquidDensityFromEnthalpy(this.enthalpy);
       const steam = this.steam + heat / latent(DESIGN_BOILING);
       const kept = bubble * DESIGN_DENSITY;
@@ -181,21 +235,24 @@ export class Pressurizer {
     }
 
     const temp = steamTempFromDensity(Math.max(this.steam / bubble, steamDensity(STEAM_TABLE_MIN_TEMP)));
-    if (temp >= hot) {
-      this.pressure = saturationPressure(temp);
+    // Steam that shares the loops with colder water condenses on it. In a pressurizer it lies on boiling water.
+    const mixed = this.voidMass(hot, cold) > 0;
+    if (temp >= hot && !mixed) {
+      this.pressure = Math.max(outside, saturationPressure(temp));
       return 0;
     }
     // The loop water is hotter than the bubble. It boils, which cools the water and raises the pressure,
     // until both are at the same boiling point. Found by bisection.
-    let [low, high] = [temp, Math.min(hot, DESIGN_BOILING)];
+    let [low, high] = [Math.min(temp, hot), Math.min(Math.max(temp, hot), DESIGN_BOILING)];
     for (let i = 0; i < 30; i++) {
       const middle = (low + high) / 2;
       if (surplus(middle) > 0) low = middle;
       else high = middle;
     }
-    const boiled = needed(low);
+    const boiled = Math.max(needed(low), -0.1 * this.steam);
     this.steam += boiled;
-    this.pressure = saturationPressure(low);
+    this.boiled += boiled / dt;
+    this.pressure = Math.max(outside, saturationPressure(low));
     return boiled * latent(low);
   }
 }

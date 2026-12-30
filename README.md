@@ -75,9 +75,25 @@ In the **Blackout** scenario, the grid fails at full power and the diesel genera
 
 ![Station blackout: pumps stopped, steam generators venting](screenshots/blackout.png)
 
+### Stop a leak
+
+In the **Small break** scenario a hole five centimetres across lets out 200 kg of water per second, and half of the safety injection is out of service. The plant defends itself for the first minutes. After that it is your job to bring it to cold shutdown. The **Safety** tab works like the automatic diagnosis of a real EPR control room: it does not say what broke, but which of six vital functions is in trouble, and what the procedure wants.
+
+![The Safety tab after a small break](screenshots/small-break.png)
+
+### Find the broken tube
+
+In the **Tube rupture** scenario one of 24 000 thin tubes breaks, and radioactive water leaks into a steam generator. Nothing trips by itself. Find out which one it is, isolate it, and bring the pressure down until the leak stops, before any of that steam gets outside.
+
+![A tube leak in one of the steam generators](screenshots/tube-rupture.png)
+
+### Play the instructor
+
+Training simulators have a hidden desk from which the instructor breaks things. The **Instructor** tab is yours: three sizes of pipe break, broken tubes, failed safety trains, lost feedwater and a lost grid. Combine them, and find out how much an EPR can take.
+
 ### Melt it down
 
-Start at **Full power**, set the rods to **Bank**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the top of the core has been dry for a while, 15 minutes later on the plant clock, you get to see this:
+Start at **Full power**, set the rods to **Bank**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the top of the core has been dry for a while, an hour later on the plant clock, you get to see this:
 
 | Fuel damage                                                       | Meltdown                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -85,7 +101,7 @@ Start at **Full power**, set the rods to **Bank**, turn off **Auto protection**,
 
 ### Let things go wrong
 
-Turn on **Random events** while connected to the grid. Pumps fail, control rods get stuck, the weather changes and the grid occasionally disappears.
+Turn on **Random events** while connected to the grid. Pumps fail, control rods get stuck, the weather changes, the grid occasionally disappears, and once in a while a steam generator tube breaks.
 
 ## What is simulated
 
@@ -97,6 +113,8 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 - **Automatic control:** rods that follow the turbine load and keep the power evenly spread, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
 - **Turbine and generator:** speed, grid phase and load angle
 - **Grid:** the frequency dips when a plant this size drops out, until others take over
+- **Accidents:** pipe breaks from 20 to 830 cm² and broken steam generator tubes, compared with the EPR safety report
+- **Safety systems:** four trains of medium and low head injection, accumulators, partial cooldown, residual heat removal, borating system, and a containment with spray
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
 - **Protection systems** that trip the reactor or turbine when a limit is crossed
 

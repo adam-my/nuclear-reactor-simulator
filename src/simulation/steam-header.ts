@@ -1,11 +1,11 @@
 import { STEAM_PRESSURE } from "./epr";
-import { DUMP_PRESSURE, NOMINAL_STEAM } from "./steam-generator";
+import { NOMINAL_STEAM } from "./steam-generator";
 import { clamp, sum } from "./util";
 
 /** Pressure lost between a steam generator and the turbine at rated flow, bar. Assumption. */
 const LINE_LOSS = 2;
 const RATED_HEADER = STEAM_PRESSURE - LINE_LOSS;
-/** The bypass is fully open this far above DUMP_PRESSURE, bar. */
+/** The bypass is fully open this far above its setpoint, bar. */
 const DUMP_RANGE = 6;
 
 type Line = { pressure: number; valve: number; dry: boolean };
@@ -16,8 +16,9 @@ type Line = { pressure: number; valve: number; dry: boolean };
  *
  * @param turbine capacity of the open turbine valves, kg/s at rated pressure
  * @param bypass capacity of the bypass valves when fully open, kg/s
+ * @param dumpPressure pressure at which the bypass starts to open, bar
  */
-export function steamFlows(lines: Line[], turbine: number, bypass: number) {
+export function steamFlows(lines: Line[], turbine: number, bypass: number, dumpPressure: number) {
   const highest = Math.max(...lines.map((l) => l.pressure));
   /** Steam arriving minus steam leaving, kg/s, and its slope. Falls steadily as the header pressure rises. */
   const surplus = (header: number) => {
@@ -29,7 +30,7 @@ export function steamFlows(lines: Line[], turbine: number, bypass: number) {
       balance += conductance * (l.pressure - header);
       slope -= conductance;
     }
-    const opening = (header - DUMP_PRESSURE) / DUMP_RANGE;
+    const opening = (header - dumpPressure) / DUMP_RANGE;
     balance -= bypass * clamp(opening);
     if (opening > 0 && opening < 1) slope -= bypass / DUMP_RANGE;
     return { balance, slope };
@@ -51,7 +52,7 @@ export function steamFlows(lines: Line[], turbine: number, bypass: number) {
   const total = sum(flows);
   // With all valves shut the header keeps its steam, so there is pressure to open against.
   const toTurbine = (turbine * header) / RATED_HEADER;
-  const wanted = toTurbine + bypass * clamp((header - DUMP_PRESSURE) / DUMP_RANGE);
+  const wanted = toTurbine + bypass * clamp((header - dumpPressure) / DUMP_RANGE);
   const turbineFlow = wanted > 0 ? (total * toTurbine) / wanted : 0;
   return { flows, turbineFlow, bypassFlow: Math.max(0, total - turbineFlow), drive: header / RATED_HEADER };
 }

@@ -8,6 +8,7 @@ export type SGControlsProps = {
 };
 
 function status(sg: SteamGenerator): [string, string] {
+    if (sg.isolated) return ["Isolated", "text-yellow"];
     if (sg.level < 0.02) return ["Dry", "text-red"];
     if (sg.level < LOW_LEVEL) return ["Low level", "text-red"];
     if (sg.reliefFlow > 1) return ["Venting", "text-yellow"];

@@ -6,6 +6,7 @@
  * [T1391] IAEA-TECDOC-1391 (2004), section 4.6
  */
 import { liquidEnthalpy, primaryDensity, saturationTemp, steamEnthalpy } from "./steam-tables";
+import { clamp } from "./util";
 
 const CELSIUS = 273.15;
 
@@ -55,6 +56,12 @@ export const PRIMARY_HEAT_CAPACITY = PRIMARY_VOLUME * primaryDensity(MEAN_COOLAN
 /** Half of the loop water sits on the hot side of the steam generators, half on the cold side. */
 export const HOT_SIDE_CAPACITY = PRIMARY_HEAT_CAPACITY / 2;
 export const COLD_SIDE_CAPACITY = PRIMARY_HEAT_CAPACITY / 2;
+
+/**
+ * Heat capacity of water relative to its value at power. Cold water stores less: 4.3 kJ/(kg K) at 400 K, 5.7 around the
+ * operating temperature. Straight line between 400 K and 560 K, unchanged above, where the plant normally works.
+ */
+export const waterCapacity = (temp: number) => 1 - 0.24 * clamp((560 - temp) / 160);
 
 /** How close the primary water gets to the steam temperature in a steam generator, 0..1. */
 const EFFECTIVENESS = (CORE_OUTLET - CORE_INLET) / (CORE_OUTLET - STEAM_TEMP);

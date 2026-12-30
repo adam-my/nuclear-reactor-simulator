@@ -15,7 +15,7 @@ function shutDownCore() {
   reactor.scram();
   let time = 0;
   const runTo = (end: number) => {
-    for (; time < end; time += 0.05) reactor.step(0.05, { temp: NO_LOAD_TEMP, rise: 0, flow: 1, uncovered: 0 });
+    for (; time < end; time += 0.05) reactor.step(0.05, { temp: NO_LOAD_TEMP, rise: 0, flow: 1, uncovered: 0, voids: 0 });
   };
   return { reactor, runTo };
 }

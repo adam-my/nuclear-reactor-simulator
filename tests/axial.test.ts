@@ -10,7 +10,7 @@ import { BANK_WORTH, FULL_POWER_RODS, Reactor, REFERENCE_OFFSET, ROD_BANKS } fro
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected} ± ${tolerance}`);
 
-const RATED = { temp: MEAN_COOLANT, rise: CORE_OUTLET - CORE_INLET, flow: 1, uncovered: 0 };
+const RATED = { temp: MEAN_COOLANT, rise: CORE_OUTLET - CORE_INLET, flow: 1, uncovered: 0, voids: 0 };
 
 /** Lets the shape settle without moving anything else. */
 function solved(local: Float64Array) {

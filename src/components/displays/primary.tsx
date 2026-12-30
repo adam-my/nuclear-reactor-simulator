@@ -1,5 +1,4 @@
 import Terms from "@/components/term";
-import { PRIMARY_PRESSURE } from "@/simulation/epr";
 import { formatTime } from "@/simulation/clock";
 import { RANGES } from "@/simulation/history";
 import { Plant } from "@/simulation/plant";
@@ -70,14 +69,14 @@ export default function Primary({ plant, range, setRange }: Props) {
         <RangePicker range={range} setRange={setRange} />
         <div className="flex gap-3">
           <Chart
-            {...shared} title="Primary pressure" unit="bar" min={130} max={180}
+            {...shared} title="Primary pressure" unit="bar" min={history.some((s) => s.pressure < 130) ? 0 : 130} max={180}
             series={[
               { label: "Pressure", color: "#d95926", values: history.map((s) => s.pressure) },
-              { label: "Target", color: "#ccc", dashed: true, values: history.map(() => PRIMARY_PRESSURE) },
+              { label: "Target", color: "#ccc", dashed: true, values: history.map((s) => s.pressureTarget) },
             ]}
           />
           <Chart
-            {...shared} title="Boron" unit="ppm" min={0} max={2400}
+            {...shared} title="Boron" unit="ppm" min={0} max={Math.max(2400, ...history.map((s) => s.boron))}
             series={[{ label: "Boron", color: "#3987e5", values: history.map((s) => s.boron) }]}
           />
         </div>

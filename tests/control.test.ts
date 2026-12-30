@@ -4,7 +4,7 @@ import { HOUR, MINUTE } from "../src/simulation/clock";
 import { temperatureProgram } from "../src/simulation/control";
 import { HOUSE_LOAD, MEAN_COOLANT, NO_LOAD_TEMP, RATED_ELECTRIC, STEAM_PRESSURE } from "../src/simulation/epr";
 import { Plant } from "../src/simulation/plant";
-import { NOMINAL_STEAM, TOTAL_STEAM } from "../src/simulation/steam-generator";
+import { DUMP_PRESSURE, NOMINAL_STEAM, TOTAL_STEAM } from "../src/simulation/steam-generator";
 import { steamFlows } from "../src/simulation/steam-header";
 import { FASTEST_RAMP } from "../src/simulation/turbine";
 import { sum } from "../src/simulation/util";
@@ -39,9 +39,9 @@ test("the coolant temperature program follows the EPR's part load diagram", () =
 
 test("steam header: rated flow at rated pressure, and no steam from a cold steam generator", () => {
   const line = { pressure: STEAM_PRESSURE, valve: 1, dry: false };
-  const rated = steamFlows([line, line, line, line], TOTAL_STEAM, 0);
+  const rated = steamFlows([line, line, line, line], TOTAL_STEAM, 0, DUMP_PRESSURE);
   near(rated.turbineFlow, TOTAL_STEAM, 1e-3 * TOTAL_STEAM, "rated flow");
-  const cold = steamFlows([{ ...line, pressure: 60 }, line, line, line], 0.6 * TOTAL_STEAM, 0);
+  const cold = steamFlows([{ ...line, pressure: 60 }, line, line, line], 0.6 * TOTAL_STEAM, 0, DUMP_PRESSURE);
   assert.equal(cold.flows[0], 0);
   near(sum(cold.flows), cold.turbineFlow + cold.bypassFlow, 1e-6, "steam balance");
   assert.ok(cold.flows[1] < NOMINAL_STEAM);

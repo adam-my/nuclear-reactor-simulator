@@ -17,3 +17,10 @@ export function formatDuration(seconds: number) {
   const [h, min] = [Math.floor(minutes / 60), minutes % 60];
   return [h > 0 && `${h} h`, min > 0 && `${min} min`].filter(Boolean).join(" ");
 }
+
+/** Time since an event, as h:mm:ss. */
+export function formatElapsed(seconds: number) {
+  const t = Math.max(0, Math.floor(seconds));
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${Math.floor(t / HOUR)}:${two(Math.floor((t % HOUR) / MINUTE))}:${two(t % MINUTE)}`;
+}

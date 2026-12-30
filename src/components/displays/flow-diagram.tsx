@@ -1,5 +1,5 @@
 import { SLICES } from "@/simulation/axial";
-import { Plant } from "@/simulation/plant";
+import { FAST_INJECTION, Plant } from "@/simulation/plant";
 import { fullName } from "@/simulation/glossary";
 import { FUEL_DAMAGE_TEMP } from "@/simulation/reactor";
 import { LOW_LEVEL, NOMINAL_STEAM, TOTAL_STEAM } from "@/simulation/steam-generator";
@@ -14,6 +14,7 @@ const FLUIDS = {
   cooling: { color: "#9085e9", label: "Cooling water" },
 };
 
+const BURST = "M0,-11 L3,-4 L10,-6 L5,0 L10,6 L3,4 L0,11 L-3,4 L-10,6 L-5,0 L-10,-6 L-3,-4 Z";
 const SG_Y = [42, 118, 194, 270];
 
 function Label({ x, y, children, color = "#fff", anchor = "start" }: {
@@ -23,7 +24,7 @@ function Label({ x, y, children, color = "#fff", anchor = "start" }: {
 }
 
 export default function FlowDiagram({ plant }: { plant: Plant }) {
-  const { reactor, sgs, turbine, cooling, travel } = plant;
+  const { reactor, sgs, turbine, cooling, travel, safeguards } = plant;
   const dumpFlow = plant.dumpFlow / TOTAL_STEAM;
   const primary = { travel: sum(travel.primary) / 4, flow: plant.coreFlow };
   const hot = { color: FLUIDS.hot.color, ...primary };
@@ -33,6 +34,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
   const turbineSteam = { color: FLUIDS.steam.color, travel: travel.turbine, flow: turbine.steamFlow / TOTAL_STEAM };
   const dump = { color: FLUIDS.steam.color, travel: travel.dump, flow: dumpFlow };
   const coolingWater = { color: FLUIDS.cooling.color, travel: travel.cooling, flow: cooling.flow };
+  const broken = plant.leak !== null && plant.leaking;
   const feedSpeed = Math.max(...plant.feedPumps.map((p) => p.speed), plant.emergencyFeedPump.speed);
 
   return (
@@ -59,6 +61,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
         {/* One loop per steam generator */}
         {sgs.map((sg, i) => {
           const y = SG_Y[i];
+          const note = sg.isolated ? "ISOLATED" : plant.isContaminated(sg) ? "LEAK" : sg.reliefFlow > 1 ? "VENTING" : null;
           return (
             <g key={i}>
               <Pipe d={`M140,${y - 14} H220`} color={FLUIDS.hot.color} travel={travel.primary[i]} flow={sg.flow} />
@@ -72,7 +75,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
               <rect x={222} y={y + 26 - 52 * sg.level} width={56} height={52 * sg.level} fill={sg.level < LOW_LEVEL ? "#a00000" : "#0b4d37"} />
               <g data-tip={fullName(`SG-${i + 1}`)}><Label x={250} y={y - 2} anchor="middle">SG-{i + 1}</Label></g>
               <Label x={250} y={y + 14} anchor="middle">{Math.round(sg.temp)} K</Label>
-              {sg.reliefFlow > 1 && <text x={250} y={y - 16} fill="#ffff00" fontSize={11} textAnchor="middle">VENTING</text>}
+              {note && <text x={250} y={y - 16} fill={note === "LEAK" ? "#ff0000" : "#ffff00"} fontSize={11} textAnchor="middle">{note}</text>}
             </g>
           );
         })}
@@ -93,6 +96,17 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
         <Label x={62} y={286} anchor="middle">{Math.round(plant.pressurizer.pressure)} bar</Label>
         <Label x={112} y={100}>{Math.round(plant.hotLeg)}</Label>
         <Label x={106} y={226}>{Math.round(plant.coldLeg)}</Label>
+
+        {/* Accidents. A break shows up once the instruments have noticed it. */}
+        {safeguards.injection > 0 && <Pipe d="M164,296 V284" color={FLUIDS.cold.color} travel={travel.injection} flow={Math.min(1, safeguards.injection / FAST_INJECTION)} />}
+        <g data-tip={`${fullName("IRWST")}: ${Math.round(safeguards.irwst / 1000)} t at ${Math.round(safeguards.irwstTemp)} K`}>
+          <rect x={112} y={295} width={94} height={16} fill="#000" stroke="#fff" />
+          <Label x={159} y={307} anchor="middle">{safeguards.injection > 0 ? `SI ${Math.round(safeguards.injection)} kg/s` : "IRWST"}</Label>
+        </g>
+        {broken && <path d={BURST} transform={`translate(${plant.leak?.leg === "hot" ? "120,110" : "132,208"})`} fill="#ff0000" stroke="#ffff00" />}
+        {broken && <Label x={4} y={14} color="#ff0000">Break {Math.round(plant.leakWater + plant.leakSteam)} kg/s</Label>}
+        {plant.containment.pressure > 1.05 && <Label x={4} y={30}>Containment {plant.containment.pressure.toFixed(1)} bar</Label>}
+        {safeguards.rhrHeat > 0 && <Label x={62} y={304} anchor="middle" color="#00ff00">RHR {Math.round(safeguards.rhrHeat)} MW</Label>}
 
         {/* Turbine, generator, condenser */}
         <line x1={505} x2={560} y1={90} y2={90} stroke="#fff" strokeWidth={4} />

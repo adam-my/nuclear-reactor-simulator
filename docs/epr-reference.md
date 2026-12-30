@@ -14,6 +14,9 @@ The simulator stays a learning toy: it is not validated against a real plant.
 | US EPR | U.S. EPR Final Safety Analysis Report, NRC, for example [ML13220A749](https://www.nrc.gov/docs/ML1322/ML13220A749.pdf). **Only read through search engine extracts**, because the NRC site refuses automated downloads |
 | PCSR 4.3, 4.4, 7.4 | EDF and AREVA, UK EPR Pre-Construction Safety Report: [4.3 Nuclear design](https://www.edfenergy.com/sites/default/files/sub-chapter_4.3_-_nuclear_design.pdf), [4.4 Thermal and hydraulic design](https://www.edfenergy.com/sites/default/files/sub-chapter_4.4_-_thermal_and_hydraulic_design.pdf), [7.4 Instrumentation and control](https://www.edfenergy.com/sites/default/files/sub-chapter_7.4_-_class_2_instrumentation_and_control_systems.pdf) |
 | PCSR 18.1, 18.2 | The same report: [18.1 Human factors](https://www.edfenergy.com/media/20654/download), [18.2 Normal operation](https://www.edfenergy.com/media/20655/download) |
+| PCSR 5.3, 6.2 to 6.8 | The same report: 5.3 Reactor vessel, [6.2 Containment](https://www.edfenergy.com/media/20576/download), [6.3 Safety injection](https://www.edfenergy.com/media/20577/download), [6.6 Emergency feedwater](https://www.edfenergy.com/media/20580/download), [6.7 Extra borating system](https://www.edfenergy.com/media/20581/download), [6.8 Main steam relief train](https://www.edfenergy.com/media/20582/download) |
+| PCSR 14.1, 14.4, 14.5 | The same report: [14.1 Plant characteristics](https://www.edfenergy.com/media/20625/download), [14.4 PCC-3 events](https://www.edfenergy.com/media/20627/download) (small break, one tube), [14.5 PCC-4 events](https://www.edfenergy.com/media/20629/download) (larger breaks) |
+| PCSR 18.3 | The same report: [18.3 Abnormal operation](https://www.edfenergy.com/media/20656/download) |
 | ONR | Office for Nuclear Regulation, [assessment of the UK EPR human factors](https://www.onr.org.uk/media/15vlqtns/ukepr-hf-onr-gda-ar-11-028-r-rev-0.pdf) |
 | NP-T-3.23 | IAEA Nuclear Energy Series NP-T-3.23, Non-baseload operation in nuclear power plants |
 | IF97 | IAPWS-IF97, saturation line. Densities and enthalpies were generated with CoolProp 8.2.0 (IAPWS-95) |
@@ -77,10 +80,8 @@ PCSR 4.3 lists several cores. All values here are for uranium fuel in cycles of 
 
 ## Borrowed from the generic PWR (TCS-68)
 
-- Reactor trip at 165.7 bar and 132.2 bar primary pressure
 - Pressure control: spray from +0.6 to +5 bar, heaters from 0 to -1.1 bar, heaters off below 17% level
 - Pressurizer 56.5% full at rated power
-- Core starts to run dry when half of the loop water is lost, and is dry at 64%
 
 ## Axial power shape
 
@@ -133,20 +134,20 @@ Simulated with automatic rods, starting from a steady plant. None of them trips 
 | Event | Source | Primary pressure | Highest steam pressure |
 | --- | --- | --- | --- |
 | 100-60-100% at 5% per minute | ARIS, T1391 | 154.0 to 156.7 bar | 87.8 bar |
-| 60-25-60% at 2.5% per minute | ARIS, T1391 | 153.6 to 156.7 bar | 87.8 bar |
+| 60-25-60% at 2.5% per minute | ARIS, T1391 | 153.7 to 156.6 bar | 87.8 bar |
 | 100-60-100% at 10% per minute | ARIS | 153.1 to 157.5 bar | 88.0 bar |
-| Steps from 100% to 90% and back | T1391 | 152.8 to 158.5 bar | 82.5 bar |
-| Full load rejection to house load | ARIS, T1391 | 148.2 to 157.7 bar | 92.4 bar |
-| Turbine trip from 100% | ARIS, T1391 | 148.5 to 158.9 bar | 93.4 bar |
-| One of four coolant pumps lost at 100% | ARIS | 149.6 to 158.6 bar | 85.3 bar |
-| One of two feedwater pumps lost at 100% | ARIS, T1391 | 146.9 to 159.2 bar | 87.4 bar |
+| Steps from 100% to 90% and back | T1391 | 152.9 to 158.5 bar | 82.5 bar |
+| Full load rejection to house load | ARIS, T1391 | 148.4 to 158.0 bar | 92.4 bar |
+| Turbine trip from 100% | ARIS, T1391 | 148.7 to 159.2 bar | 93.4 bar |
+| One of four coolant pumps lost at 100% | ARIS | 149.7 to 158.7 bar | 85.3 bar |
+| One of two feedwater pumps lost at 100% | ARIS, T1391 | 147.4 to 158.7 bar | 87.0 bar |
 
 The axial offset stays in its band during the load changes in the first four rows, through a night at half load and through a day of
 following the grid. It leaves the band for about 30 seconds after a load rejection, a turbine trip or the loss of a coolant pump, and for
 less than two minutes after the loss of a feedwater pump. Starting a coolant pump again at 60% power pushes the pressure
-to 160.1 bar, just enough for an alarm.
+to 160.0 bar, just below the alarm.
 
-The relief valves open at 95 bar, and the reactor trips at 132.2 and 165.7 bar.
+The relief valves open at 95 bar, and the reactor trips at 135 and 166.5 bar (PCSR 14.1).
 
 ## Control room
 
@@ -159,12 +160,88 @@ RBWMS, GCT for MSB, VDA for MSRT, ASG for EFWS and ARE for MFWS.
 | Display with tabs | Four identical workstations of five screens each, and four large screens for the overview of the plant |
 | Alarm tiles | About 250 lit tiles on the conventional backup panel. Alarms on the screens are lists in four levels of severity |
 | Guide tab | Procedures on the screens |
+| Safety tab, left half | Automatic diagnosis (AD) of the state oriented approach: six state functions, and the strategy that fits. The names of the functions and of most strategies are from PCSR 18.3, the limits between OK, degraded and lost are assumptions |
+| Safety tab, right half | Screens and buttons of the safeguard systems |
+| Instructor tab | Not in the plant: the station of the instructor in a training simulator |
 | Rod control Auto, Sequence, Bank | Automatic modes for the flux and the temperature are described in PCSR 18.2. The names of the manual modes are made up |
 
 The colours, the layout and the switches are the game's own: no picture with enough detail was found. There is one switch per
 function where an EPR has several trains.
 
 Not simulated: grey rods, primary frequency control, and the failure of a control system.
+
+## Accidents
+
+### What was built in
+
+| Quantity | Value | Source |
+| --- | --- | --- |
+| Reactor trip on primary pressure | 135 and 166.5 bar | PCSR 14.1, table 9 |
+| Safety injection signal, partial cooldown | 115 bar. The relief setpoint goes from 95 to 60 bar at 250 K per hour, the bypass stays a little below it (55 bar at the end) | PCSR 14.1, 14.4 |
+| Start of the pumps | 15 s after the signal, 40 s with diesels | PCSR 14.1 |
+| MHSI, four trains | 200 t/h at 0 bar, 100 t/h at 57 bar, nothing above 85 bar. The lowest guaranteed curve | PCSR 14.1, read off the figure |
+| LHSI, four trains | 450 t/h at 1 bar, 300 t/h at 10 bar, nothing above 20 bar. The lowest guaranteed curve | PCSR 14.1, read off the figure |
+| Accumulators | Four of 47 m³ with 32.5 t of water at 47 bar | PCSR 14.1 gives 30 to 35 m³ and 45 to 50 bar |
+| IRWST | 1900 t at 30 °C with 2600 ppm of boron | PCSR 14.1 gives 1850 to 1940 m³, 10 to 50 °C, 2450 to 2750 ppm |
+| Extra borating system | Two trains of 2.8 kg/s with 11 200 ppm | PCSR 14.1 |
+| Residual heat removal | Below 30 bar and 180 °C | PCSR 14.1 |
+| Coolant pumps stop | With the injection signal and less than 80% of the pressure rise, which is taken from the steam in the loops | PCSR 14.1 |
+| Letdown line shuts | Below 12% pressurizer level | PCSR 14.1 |
+| Broken tube | 28 kg/s at full power, proportional to the root of the pressure difference | PCSR 14.4 |
+| Containment | 80 235 m³, designed for 5.5 bar | PCSR 6.2 |
+| Choked water flow | G = sqrt(2 ρ (p - 0.9 psat)). It gives 219 kg/s through 20 cm², the report about 215 | The factor 0.9 was chosen to fit PCSR 14.4 |
+| Choked steam flow | G = 0.635 sqrt(p ρ) | Ideal nozzle. Within 5% of Napier's formula |
+
+### Comparison with the safety report
+
+The report (PCSR 14.4 and 14.5) assumes that the grid is lost, that one train of the safety injection works and that three
+accumulators reach the core. The table uses the same assumptions. Times in seconds, simulated / published.
+
+| Break | Reactor trip | Injection signal | MHSI delivers | Core uncovered | Accumulators | LHSI delivers | Least water |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 cm² (all but the last in a cold leg) | 72 / 82 | 188 / 296 | 404 / 752 | no / no | no / no | no / no | 107 t after 3000 s / 83 t at 2375 s |
+| 45 cm² | 30 / 44 | 51 / 83 | 268 / 269 | no / no | 2332 / no | no / no | 85 / 86 t |
+| 100 cm² | 13 / 20 | 28 / 39 | 238 / 228 | 664 / no | 874 / 1142 | no / no | 63 / 65 t |
+| 140 cm² | 10 / 15 | 23 / 33 | 224 / 223 | 459 / 588 | 630 / 768 | 1557 / 2575 | 60 / 55 t |
+| 180 cm² | 7 / 13 | 20 / 29 | 209 / 217 | 350 / 505 | 501 / 589 | 1072 / 1279 | 57 / 49 t |
+| 200 cm² | 7 / 12 | 19 / 28 | 202 / 211 | 316 / 454 | 454 / 525 | 902 / 1062 | 56 / 48 t |
+| 390 cm² | 3 / 9 | 13 / 22 | 127 / 151 | 185 / 221 | 241 / 260 | 436 / 369 | 59 / 43 t |
+| Surge line, 830 cm² on the side of the loops | 2 / 5 | 9 / 9 | 49 / 75 | 101 / 108 | 113 / 120 | 185 / 140 | 66 / 45 t |
+
+- Simulated masses include the steam in the circuit, 2 to 13 t.
+- For 20 cm² the report cools down at 100 K per hour. The game only knows the newer 250 K per hour, so its MHSI pumps deliver much
+  earlier and less water is lost.
+- The simulated reactor trips earlier, because the report uses pessimistic setpoints and adds delays.
+- The core dries out 7 to 31% too early, and the accumulators start 6 to 24% too early. At 100 cm² the simulated core is briefly
+  uncovered. In the report that only begins at 120 cm².
+- For 390 cm² and the surge line, LHSI water arrives 18 to 32% too late. For the smaller breaks it arrives 15 to 40% too early.
+- In both, one train is enough to keep the fuel far from damage. With all four trains at most a tenth of the core is uncovered.
+- The highest containment pressure is 4.6 bar for the surge line. PCSR 6.2 states 4.5 bar for its most pessimistic case.
+- After a small break the primary pressure settles about 2 bar above the steam generators in both.
+
+**This is not an independent proof.** Four numbers were chosen to fit these two chapters: the heat stored in steel, the extra water that a
+strong flow carries along, the steam share of a large break, and the water mass at which the core dries out. The heat transfer to
+the containment walls was chosen to fit its pressure. What was not fitted: the times of the trip, the signal and the MHSI pumps, the
+two bar between primary and secondary (only its order of magnitude was chosen), and how the times depend on the size of the break.
+
+One broken tube: the letdown line shuts after about 1050 s (published 1095 s), and the reactor does not trip by itself within 50 minutes, so that the operators have to
+do it, as in the report. The leak stops when the primary pressure has fallen to that of the isolated steam generator, at 80 to 85 bar.
+The report has about 90 bar, because it uses the strongest possible MHSI pumps.
+
+### Assumptions about accidents
+
+| Quantity | Value | Reason |
+| --- | --- | --- |
+| Steel in contact with primary water | 600 MJ/K, given off in 100 s | About 1200 t. The vessel alone has 526 t (PCSR 5.3). Fitted, see above |
+| Core uncovered | From 62 t of water, dry at 28 t | From the masses and levels in PCSR 14.5 |
+| Where steam reaches the break | Between 100 and 80 t of water left for 20 cm², 22 t less from 100 cm² on | PCSR 14.4, and fitted |
+| Steam in the loops and the chain reaction | Counts like warmer water of the same density | Same physics as the moderator coefficient |
+| Heat transfer to condensing steam in the tubes | 10% of the normal value | Two bar between primary and secondary |
+| Isolated steam generator | Hot water stays on top, so its pressure falls very slowly. Water leaking in compresses the steam | Known from tests and real events, the rate is an assumption |
+| Residual heat removal and IRWST cooling | 0.4 MW/K per train | Order of magnitude |
+| Containment spray | 30 MW at 150 °C | Order of magnitude |
+| Charging and letdown | Stop during the safety injection signal | Simplification: in an EPR only the letdown stops |
+| Primary pressure during the slow cooldown | 40 K above boiling, down to 15 K to match an isolated steam generator | Simplification of what operators do with the spray |
 
 ## Generator and grid
 
@@ -220,18 +297,22 @@ The ANS-5.1 constants were entered from memory, not copied from the standard. Th
 the standard, and agree with the Way-Wigner formula to about 5% from 8 hours on, and to about 25% before.
 Decay heat from plutonium and actinides is left out.
 
-Without any action, the steam generators run dry two hours into a blackout and the core melts after less than five.
+Without any action, the steam generators run dry two hours into a blackout and the core melts after about five.
 The EPR's batteries last two hours, and its blackout diesels have to be started by hand within that time (T1391, section
 4.6). The dry-out time depends on the water mass assumed above, so this agreement is not a proof.
 
 ## Known simplifications
 
-- Steam in the core does not slow the chain reaction down, as it would in a real PWR. If the reactor fails to trip, it
-  therefore keeps making heat for too long, and loses its water too quickly.
 - The core only has a height: no differences between its quarters, and no fuel burnup.
 - All neutrons are treated as one group, and the hottest rod keeps the same radial factor whatever the rods do.
 - The pressurizer steam is always saturated, and the density of the loop water does not depend on pressure.
-- No safety injection, no breaks, and no boiling crisis: fuel only overheats when flow is low or water is missing.
+- No boiling crisis: fuel only overheats when flow is low or water is missing. There is no separate cladding temperature, so the
+  first seconds of a large break look calmer than they are.
+- After a break, water and steam in the primary circuit share one boiling point, and both halves of the loops stay equally full. There is
+  no separate vessel level and no water plug in the pipes.
+- Boron stays behind when water boils, but it never crystallises.
+- No steam line breaks. No hydrogen, and no leak from the containment.
+- The amount of radioactivity is not calculated, only the steam and water released from a leaking steam generator.
 - The generator keeps a constant inner voltage, and the grid a constant voltage. There are no short circuits, so the
   generator never falls out of step.
 - The grid only moves because of this plant: no other plants fail, and consumption never surprises it.
@@ -244,12 +325,17 @@ after a reactor trip, every load change in the table above, ten hours at half lo
 without feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions. It also compares xenon
 with its analytical solution, decay heat with ANS-5.1, and one scenario at three clock speeds.
 
+For accidents it compares three break sizes and a tube rupture with the safety report (times within 36%), checks that no water disappears,
+that a break without injection melts the core, that feed and bleed works, and plays both accident scenarios to cold shutdown by following
+the guide.
+
 For the core it compares a uniform core with diffusion theory (leakage and peak within 1%), the shape at rated power with the
 published range, and the period of a xenon oscillation with 25 to 35 hours. It checks the total rod worth, that the parts of the
 reactivity add up, and that automatic control, or an operator who corrects P3 every half hour, can stop the xenon swing.
 
 Smaller integration steps, 0.025 s and 0.0125 s instead of 0.05 s, were checked by hand. The pressures in the load change table move
 by at most 0.1 bar, the lowest pressure after a reactor trip by 0.01 bar, and the meltdown in an untouched blackout by about
-one minute in 4.6 hours. With 40 slices instead of 20 the pressures also move by at most 0.1 bar. Without feedwater and
-protection the core melts after 877 s, 833 s with half the step, 843 s with a quarter and 865 s with 40 slices, so that timing is
-good to about 5%.
+one minute in 4.6 hours. With 40 slices instead of 20 the pressures also move by at most 0.1 bar. With a quarter
+of the step, the times after breaks of 45, 180 and 830 cm² change by at most one second. The checks of the load changes were
+made before the accident model was added. Without feedwater and protection the core melts after about an hour:
+steam in the core ends the chain reaction within minutes, and then decay heat has to boil the water away.

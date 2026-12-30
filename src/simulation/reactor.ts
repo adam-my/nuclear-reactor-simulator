@@ -8,6 +8,7 @@
 import { AxialShape, covered, offset, SLICES } from "./axial";
 import { DAY, HOUR } from "./clock";
 import { CORE_INLET, CORE_OUTLET, MEAN_COOLANT, RATED_THERMAL, ROD_SPEED } from "./epr";
+import { primaryDensity } from "./steam-tables";
 import { approach, sum } from "./util";
 
 /** Rod banks with the number of rod cluster assemblies in each [PCSR 4.3, figure 29, sequence S1]. */
@@ -47,6 +48,8 @@ const FUEL_CONDUCTANCE = RATED_THERMAL / FUEL_RISE; // MW/K at full flow
 /** pcm/K of fuel temperature. [PCSR 4.3, table 3] gives -4.03 to -1.98 */
 const DOPPLER = -2.5;
 export const MODERATOR = -20.6; // pcm/K of coolant temperature [PCSR 4.3, table 3]
+/** Warmer water counts because it is thinner, so bubbles do the same as this many kelvins, if they took up all of the space. */
+const VOID_AS_KELVIN = primaryDensity(MEAN_COOLANT) / ((primaryDensity(MEAN_COOLANT - 5) - primaryDensity(MEAN_COOLANT + 5)) / 10);
 const BORON = -6; // pcm/ppm [PCSR 4.3, table 3]
 /** pcm at full power equilibrium: it takes 1971 - 1535 = 436 ppm of boron to replace it [PCSR 4.3, table 4]. */
 const XENON = BORON * (1971 - 1535);
@@ -111,6 +114,8 @@ export type CoolantState = {
   flow: number;
   /** Part of the core without water, from the top, 0..1. */
   uncovered: number;
+  /** Share of the loops filled with steam, 0..1. Water with bubbles slows down fewer neutrons. */
+  voids: number;
 };
 
 /** What fresh fuel has in excess, pcm. Set at the end of this file, by solving the core at full power. */
@@ -335,7 +340,7 @@ export class Reactor {
   /** @returns heat passed to the coolant, MW */
   step(dt: number, coolant: CoolantState): number {
     this.stepRods(dt);
-    this.updateReactivity(coolant.temp, coolant.rise);
+    this.updateReactivity(coolant.temp + coolant.voids * VOID_AS_KELVIN, coolant.rise);
 
     // Point kinetics with one delayed group and the prompt-jump approximation:
     // stable at any time step, and still shows prompt drop and delayed tail.
