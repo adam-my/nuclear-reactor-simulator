@@ -23,16 +23,22 @@ const FUEL_HEAT_CAPACITY = 147 * 0.312; // MJ/K
 const FUEL_RISE = 420;
 const FUEL_CONDUCTANCE = RATED_THERMAL / FUEL_RISE; // MW/K at full flow
 
+/** Worth of the three control groups together, pcm. */
+export const ROD_CONTROL_WORTH = ROD_WORTH[0] + ROD_WORTH[1] + ROD_WORTH[2];
+export const FULL_POWER_INSERTION = 0.3;
+
 const DOPPLER = -2.5; // pcm/K of fuel temperature
-const MODERATOR = -20; // pcm/K of coolant temperature
+export const MODERATOR = -20; // pcm/K of coolant temperature
 const XENON = -1500; // pcm at full power equilibrium
 const BORON = -7; // pcm/ppm
+/** Reactivity gained when the fuel cools down from full to zero power, pcm. */
+export const POWER_DEFECT = -DOPPLER * FUEL_RISE;
 
 export const NOMINAL_BORON = 1000;
 const REF_COOLANT = MEAN_COOLANT;
 const REF_FUEL = REF_COOLANT + FUEL_RISE;
-/** Built-in excess reactivity such that the core is critical at full power with rods at 30%. */
-const EXCESS = -XENON + 4500 * rodCurve(0.3);
+/** Built-in excess reactivity such that the core is critical at full power with the rods at FULL_POWER_INSERTION. */
+const EXCESS = -XENON + ROD_CONTROL_WORTH * rodCurve(FULL_POWER_INSERTION);
 
 export const FUEL_DAMAGE_TEMP = 1500; // K
 const FUEL_MELT_TEMP = 2800; // K
@@ -83,6 +89,8 @@ export class Reactor {
   targets: number[];
   stuck: { bank: number; rod: number; time: number } | null = null;
   scrammed = false;
+  /** Rods are being dropped to their targets to cut power, without shutting the reactor down. */
+  runback = false;
 
   fuelTemp = REF_FUEL;
   boron = NOMINAL_BORON;
@@ -135,11 +143,15 @@ export class Reactor {
   }
 
   get rodsMoving() {
-    return this.rods.some((bank, b) => bank.some((p) => Math.abs(p - this.targetOf(b)) > 0.002));
+    return this.rods.some((bank, b) => bank.some((p, r) => !this.isStuck(b, r) && Math.abs(p - this.targetOf(b)) > 0.002));
   }
 
   bankPosition(bank: number) {
     return sum(this.rods[bank]) / 3;
+  }
+
+  private isStuck(bank: number, rod: number) {
+    return this.stuck?.bank === bank && this.stuck.rod === rod;
   }
 
   private targetOf(bank: number) {
@@ -151,6 +163,15 @@ export class Reactor {
     this.targets = this.targets.map(() => 1);
   }
 
+  /**
+   * Partial trip: cuts power within seconds. A real EPR drops a few rods all the way. Here all control groups drop part
+   * of the way, which has the same effect on a core without a power shape.
+   */
+  fastInsert(insertion: number) {
+    for (let b = 0; b < SAFETY_BANK; b++) this.targets[b] = Math.max(this.bankPosition(b), insertion);
+    this.runback = true;
+  }
+
   /** @param uncovered part of the core without water, 0..1  @param flow core coolant flow, 0..1  @returns heat passed to the coolant, MW */
   step(dt: number, coolantTemp: number, uncovered: number, flow: number): number {
     this.stepRods(dt);
@@ -158,7 +179,9 @@ export class Reactor {
     this.stepPoisons(dt);
 
     // Steam hardly cools the fuel. The 0.5% that is left stands for steam cooling and radiation.
-    const conductance = FUEL_CONDUCTANCE * (0.1 + 0.9 * Math.pow(flow, 0.8)) * (1 - 0.995 * uncovered);
+    // Pumps cannot push water through a part of the core that has none.
+    const pumped = 0.9 * Math.pow(flow * (1 - uncovered), 0.8);
+    const conductance = FUEL_CONDUCTANCE * (0.1 + pumped) * (1 - 0.995 * uncovered);
     const toCoolant = conductance * (this.fuelTemp - coolantTemp);
     this.fuelTemp += ((this.thermalPower - toCoolant) / FUEL_HEAT_CAPACITY) * dt;
 
@@ -175,12 +198,16 @@ export class Reactor {
       this.stuck.time -= dt;
       if (this.stuck.time <= 0) this.stuck = null;
     }
-    const step = (this.scrammed ? SCRAM_SPEED : ROD_SPEED) * dt;
+    if (!this.rodsMoving) this.runback = false;
     this.rods.forEach((bank, b) => {
       for (let r = 0; r < bank.length; r++) {
-        if (this.stuck?.bank === b && this.stuck.rod === r) continue;
+        if (this.isStuck(b, r)) continue;
+        const target = this.targetOf(b);
+        // Rods fall into the core, but the drives have to pull them out.
+        const dropping = this.scrammed || (this.runback && target > bank[r]);
+        const step = (dropping ? SCRAM_SPEED : ROD_SPEED) * dt;
         // Rods within a bank never move in perfect lockstep.
-        bank[r] = approach(bank[r], this.targetOf(b), step * (1 - 0.06 * r));
+        bank[r] = approach(bank[r], target, step * (1 - 0.06 * r));
       }
     });
   }

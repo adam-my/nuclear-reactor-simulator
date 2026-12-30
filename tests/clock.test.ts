@@ -28,7 +28,7 @@ test("times are formatted for people", () => {
 test("the speed of the clock does not change the outcome", () => {
   const states = [0.1, 1, 60].map((tick) => {
     const p = new Plant("power");
-    p.setGovernor(0.9);
+    p.setLoad(0.9);
     p.boronMode = "borate";
     for (let i = 0; i < Math.round(600 / tick); i++) p.advance(tick);
     return [p.reactor.neutrons, p.reactor.xenon, p.reactor.boron, p.hotLeg, p.pressurizer.pressure];

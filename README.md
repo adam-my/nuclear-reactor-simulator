@@ -31,9 +31,19 @@ The **Startup** scenario begins with the reactor shut down. The **Guide** tab ch
 
 ### Catch the wave
 
-Before the generator can connect, it has to turn at 1500 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then follow the demand as it changes through the day: produce far too much and the generator is pushed out of phase and disconnects.
+Before the generator can connect, it has to turn at 1500 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then set the **Turbine load**, or press **Follow grid** to let output follow the demand through the day. Produce far too much and the generator is pushed out of phase and disconnects.
 
 ![Generator and grid waves lined up](screenshots/grid-sync.png)
+
+### Follow the load
+
+A modern plant does not run flat out all the time. With the rods on **Auto**, pick a rate per minute and move the **Turbine load**: the rods follow by keeping the coolant temperature on target, the way an EPR does. Switch them to **Linked** and try to do it yourself.
+
+### Lose the grid at full power
+
+Press **Drop** at full power. The turbine valves slam shut, the control rods drop part of the way into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. Wait for the waves to line up, press **Sync**, and go back to full power.
+
+![House load after losing the grid at full power](screenshots/house-load.png)
 
 ### Shape the core
 
@@ -43,7 +53,7 @@ Switch the rods to **Independent** and move each group on its own. The core map 
 
 ### Balance the boron
 
-Boron in the primary water absorbs neutrons too. Press **Dilute** or **Borate** to make up for slow changes such as xenon, and **Hold** to stop. The **Primary** tab shows the boron, and how the pressurizer keeps the water at 155 bar as it swells and shrinks.
+Boron in the primary water absorbs neutrons too. Press **Dilute** or **Borate** to make up for slow changes such as xenon, and **Hold** to stop. **Auto** does it for you. The **Primary** tab shows the boron, and how the pressurizer keeps the water at 155 bar as it swells and shrinks.
 
 ![Pressurizer, primary pressure and boron](screenshots/primary.png)
 
@@ -61,7 +71,7 @@ In the **Blackout** scenario, the grid fails at full power and the diesel genera
 
 ### Melt it down
 
-Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, half an hour later on the plant clock, you get to see this:
+Start at **Full power**, set the rods to **Linked**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, 25 minutes later on the plant clock, you get to see this:
 
 | Fuel damage                                                       | Meltdown                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -76,7 +86,8 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 - **Reactor:** delayed neutrons, control rods, fuel and coolant temperature feedback, xenon and decay heat
 - **Four coolant loops**, each with its own pump and steam generator
 - **Pressurizer:** primary pressure and level, with heaters, spray and safety valves
-- **Boron** in the primary water, diluted or added by the operator
+- **Boron** in the primary water, diluted or added by the operator or automatically
+- **Automatic control:** rods that follow the turbine load, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
 - **Turbine and generator:** speed, grid phase and load angle
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
 - **Protection systems** that trip the reactor or turbine when a limit is crossed

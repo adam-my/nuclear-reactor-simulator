@@ -1,14 +1,25 @@
 import Terms from "@/components/term";
-import { Plant } from "@/simulation/plant";
+import { MIN_AUTO_POWER, temperatureProgram } from "@/simulation/control";
+import { Plant, RodMode } from "@/simulation/plant";
+import { TOTAL_STEAM } from "@/simulation/steam-generator";
 import { fullName } from "@/simulation/glossary";
 import { Act } from "@/simulation/use-simulation";
 import Slider from "./slider";
+
+const MODES: { id: RodMode; label: string; help: string }[] = [
+  { id: "auto", label: "Auto", help: "The rods follow the turbine load: they keep the mean coolant temperature on target. Needs more than 15% reactor power. Moving a rod by hand switches this off." },
+  { id: "linked", label: "Linked", help: "You move all three groups together." },
+  { id: "independent", label: "Independent", help: "You move each group on its own." },
+];
 
 type Props = { plant: Plant; act: Act };
 
 export default function RodPanel({ plant, act }: Props) {
   const { reactor } = plant;
   const locked = reactor.scrammed;
+  const load = plant.turbine.steamFlow / TOTAL_STEAM;
+  // At low load the bypass sets the temperature and the rods hold the power.
+  const target = load < MIN_AUTO_POWER ? "" : ` / ${temperatureProgram(load).toFixed(1)}`;
   return (
     <div className="flex flex-col">
       <div className="flex gap-4">
@@ -33,14 +44,16 @@ export default function RodPanel({ plant, act }: Props) {
               );
             })}
           </div>
-          <p className="mt-2">Control mode</p>
+          <p className="mt-2 flex justify-between" data-tip="Mean coolant temperature, and the target for this turbine load. The EPR keeps it constant above 60% load. Below 25% the bypass valves set it.">
+            <span>Control mode</span>
+            <span><Terms>{`Tavg ${plant.coolantTemp.toFixed(1)}${target} K`}</Terms></span>
+          </p>
           <div className="flex justify-center gap-2 mt-2">
-            <button className={`btn w-32 ${plant.linkedRods ? "selected" : ""}`} onClick={() => act((p) => { p.linkedRods = true; })}>
-              Linked
-            </button>
-            <button className={`btn w-32 ${plant.linkedRods ? "" : "selected"}`} onClick={() => act((p) => { p.linkedRods = false; })}>
-              Independent
-            </button>
+            {MODES.map((m) => (
+              <button key={m.id} data-tip={m.help} className={`btn !px-3 ${plant.rodMode === m.id ? "selected" : ""}`} onClick={() => act((p) => p.setRodMode(m.id))}>
+                {m.label}
+              </button>
+            ))}
           </div>
         </div>
         <div className="flex flex-col inset-panel w-28">

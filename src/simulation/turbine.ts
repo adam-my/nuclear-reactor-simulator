@@ -1,5 +1,5 @@
-import { GENERATOR_POLE_PAIRS, RATED_ELECTRIC, RATED_THERMAL, TURBINE_RPM } from "./epr";
-import { STEAM_ENERGY } from "./steam-generator";
+import { GENERATOR_POLE_PAIRS, HOUSE_LOAD, RATED_ELECTRIC, RATED_THERMAL, TURBINE_RPM } from "./epr";
+import { STEAM_ENERGY, TOTAL_STEAM } from "./steam-generator";
 import { approach, clamp } from "./util";
 
 export const SYNC_RPM = TURBINE_RPM;
@@ -11,9 +11,16 @@ export const PHASE_WARNING = 20; // degrees
 export const PHASE_LIMIT = 50; // beyond this the generator is disconnected, degrees
 export const OVERSPEED_RPM = 1.1 * SYNC_RPM;
 
-const ROTOR_ENERGY = 3400; // MJ stored at 1500 rpm
+/** Stored at 1500 rpm, MJ. Assumption: 5 s at the generator rating of 1950 MVA [T1391], in the usual range of large turbine generators. */
+const ROTOR_ENERGY = 10000;
 const FRICTION = 68; // MW at 1500 rpm
 const EFFICIENCY = (RATED_ELECTRIC + FRICTION) / RATED_THERMAL;
+
+const VALVE_SPEED = 0.15; // of full opening per second in normal operation
+const FAST_CLOSING = 4; // of full opening per second once the generator has lost its load
+const RUNBACK_SPEED = 0.05; // of rated load per second, when a pump is lost
+/** Load change of the fastest setting, per second. */
+export const FASTEST_RAMP = 0.05;
 
 const GRID_STIFFNESS = 1190; // MW of surplus the grid could hold back at 90 degrees
 const SHORTAGE_PULL = 0.25; // other plants cover most of a shortage, so it drags less than a surplus pushes
@@ -25,10 +32,17 @@ const degrees = (radians: number) => (radians * 180) / Math.PI;
 /** Turbine and generator on a single shaft. */
 export class Turbine {
   rpm = 0;
-  /** Governor position set by the operator, 0..1. The actual `governor` opening follows it. */
-  demand = 0;
+  /** Load the operator wants, as a fraction of rated output. */
+  target = 0;
+  /** Load the turbine controller aims for right now. Moves towards `target` at `ramp`. */
+  setpoint = 0;
+  /** How quickly the load may change, fraction of rated output per second. */
+  ramp = 0.05 / 60;
+  /** Opening of the steam valves, 0..1. */
   governor = 0;
   tripped = false;
+  /** House load operation: cut off from the grid, but still powering the plant itself. */
+  island = false;
   /** Generator breaker: closed = locked to the grid. */
   breaker = false;
   steamFlow = 0;
@@ -63,20 +77,55 @@ export class Turbine {
 
   connectAt(power: number, demand: number) {
     this.breaker = true;
+    this.target = this.setpoint = power / RATED_ELECTRIC;
+    this.governor = 1;
+    this.steamFlow = TOTAL_STEAM * this.target;
     this.rpm = SYNC_RPM;
     this.electricPower = power;
     this.phase = degrees(Math.asin(clamp(this.pull(demand), -1, 1)));
   }
 
-  stepGovernor(dt: number) {
-    if (this.tripped) {
-      this.governor = 0;
+  /** Opens the generator breaker. The turbine keeps the plant itself going if it was producing power. */
+  disconnect() {
+    if (!this.breaker) return;
+    this.breaker = false;
+    this.island = !this.tripped;
+  }
+
+  trip() {
+    this.tripped = true;
+    this.breaker = this.island = false;
+    this.target = this.setpoint = this.governor = 0;
+  }
+
+  /** Locks the generator to the grid. It starts without load and then ramps up to the target. */
+  connect() {
+    this.breaker = true;
+    this.island = false;
+    this.setpoint = 0;
+  }
+
+  /**
+   * @param drive steam pressure relative to rated  @param vacuum condenser quality, 1 = design
+   * @param limit highest load the rest of the plant can support, fraction of rated output
+   */
+  stepGovernor(dt: number, drive: number, vacuum: number, limit: number) {
+    if (this.tripped) return;
+    /** Valve opening that gives this much power at the shaft. */
+    const opening = (shaft: number) => clamp(shaft / ((RATED_ELECTRIC + FRICTION) * vacuum * Math.max(0.2, drive)));
+
+    if (this.breaker) {
+      const rate = this.setpoint > limit ? RUNBACK_SPEED : this.ramp;
+      this.setpoint = approach(this.setpoint, Math.min(this.target, limit), rate * dt);
+      this.governor = approach(this.governor, opening(this.setpoint * RATED_ELECTRIC + FRICTION), VALVE_SPEED * dt);
       return;
     }
     // Off the grid, a speed governor throttles the steam to hold just over 1500 rpm,
     // so the generator's wave slowly slides past the grid's and lines up now and then.
-    const speedLimit = this.breaker ? 1 : clamp(0.042 + (SYNC_RPM - this.rpm) / 200, 0, 0.2);
-    this.governor = approach(this.governor, Math.min(this.demand, speedLimit), 0.15 * dt);
+    const load = FRICTION + (this.island ? HOUSE_LOAD : 0);
+    const speedLimit = clamp(opening(load) + 0.005 + (SYNC_RPM - this.rpm) / 200, 0, 0.2);
+    const wanted = this.island || this.target > 0 ? speedLimit : 0;
+    this.governor = approach(this.governor, wanted, (wanted < this.governor ? FAST_CLOSING : VALVE_SPEED) * dt);
   }
 
   /** @param vacuum condenser quality, 1 = design  @param demand power the grid wants, MW */
@@ -95,9 +144,10 @@ export class Turbine {
       this.rpm = SYNC_RPM + (slip / (2 * Math.PI) / GENERATOR_POLE_PAIRS) * 60;
       return;
     }
-    this.electricPower = 0;
+    if (speed < 0.9) this.island = false;
+    this.electricPower = this.island ? HOUSE_LOAD : 0;
     const energy = ROTOR_ENERGY * speed * speed
-      + (this.shaftPower - FRICTION * speed * speed * speed - 0.3 * Math.min(1, speed * 20)) * dt;
+      + (this.shaftPower - this.electricPower - FRICTION * speed * speed * speed - 0.3 * Math.min(1, speed * 20)) * dt;
     this.rpm = SYNC_RPM * Math.sqrt(Math.max(0, energy) / ROTOR_ENERGY);
     const phase = this.phase + this.phaseRate * dt;
     this.phase = phase - 360 * Math.round(phase / 360); // -180..180

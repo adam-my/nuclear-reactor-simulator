@@ -8,6 +8,7 @@ export default function Overview({ plant }: { plant: Plant }) {
 
   const turbineState = turbine.tripped ? ["Tripped", "text-red"]
     : turbine.breaker ? ["Operational", "text-lime"]
+    : turbine.island ? ["House load", "text-yellow"]
     : turbine.rpm > 5 ? [turbine.inSync ? "Ready to sync" : turbine.atSpeed ? "At speed" : "Rolling", "text-yellow"]
     : ["Stopped", "text-white"];
   const towerState = !cooling.available ? ["Vacuum lost", "text-red"]
@@ -42,7 +43,7 @@ export default function Overview({ plant }: { plant: Plant }) {
           <div className="flex flex-row mt-6">
             <img src="generator.png" alt="" width={80} className="mr-4" />
             <div className="w-24">
-              <p className={`${turbine.breaker ? "text-lime" : "text-white"} text-sm`}>{turbine.breaker ? "On grid" : "Breaker open"}</p>
+              <p className={`${turbine.breaker ? "text-lime" : "text-white"} text-sm`}>{turbine.breaker ? "On grid" : turbine.island ? "House load" : "Breaker open"}</p>
               <p className="text-white text-sm">{Math.round(turbine.electricPower)} MWe</p>
               <p className="text-white text-sm">{capacity}% Capacity</p>
             </div>

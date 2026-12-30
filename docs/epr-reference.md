@@ -11,6 +11,7 @@ The simulator stays a learning toy: it is not validated against a real plant.
 | T1391 | [IAEA-TECDOC-1391](https://www-pub.iaea.org/MTCD/publications/PDF/te_1391_web.pdf), Status of advanced light water reactor designs 2004, section 4.6 |
 | TCS-68 | [IAEA Training Course Series 68](https://www-pub.iaea.org/MTCD/Publications/PDF/TCS-68web.pdf), PCTRAN Generic PWR Simulator Exercise Handbook, appendix A. **A generic 1800 MWth plant with two loops, not an EPR** |
 | T1496 | [IAEA-TECDOC-1496](https://www-pub.iaea.org/MTCD/Publications/PDF/te_1496_web.pdf), Thermophysical properties of reactor materials |
+| US EPR | U.S. EPR Final Safety Analysis Report, NRC, for example [ML13220A749](https://www.nrc.gov/docs/ML1322/ML13220A749.pdf). **Only read through search engine extracts**, because the NRC site refuses automated downloads |
 | IF97 | IAPWS-IF97, saturation line. Densities and enthalpies were generated with CoolProp 8.2.0 (IAPWS-95) |
 
 ARIS and T1391 describe two stages of the design (4590 and 4250 MWth). Powers, temperatures and flows are
@@ -32,7 +33,9 @@ all taken from ARIS. T1391 only fills in what ARIS leaves out.
 | Fuel | 241 assemblies of 265 rods, 4.2 m active height | ARIS, T1391 |
 | Control rod speed | 75 steps of 10 mm per minute | T1391 |
 | Turbine / generator | 1500 rpm, four poles | T1391, ARIS |
-| Coolant temperature constant above 60% power, steam pressure constant below | sets the no-load steam temperature | T1391 |
+| Coolant temperature constant above 60% power, steam pressure constant below | sets the no-load steam temperature and the target of the automatic rods | T1391 |
+| Net electric power | 1650 MWe, so the plant itself uses 120 MWe | ARIS |
+| Generator rating | 1950 MVA | T1391 |
 
 ## Derived values
 
@@ -58,6 +61,39 @@ all taken from ARIS. T1391 only fills in what ARIS leaves out.
 - Pressurizer 56.5% full at rated power
 - Core starts to run dry when half of the loop water is lost, and is dry at 64%
 
+## Control
+
+| Function | How it works here | Source |
+| --- | --- | --- |
+| Automatic rods | Move on two signals: the gap between the mean coolant temperature and its target, and a sudden gap between reactor and turbine power | Same principle in TCS-68 (section 2.1.2) and US EPR. The gains are tuned for this model |
+| Range | Hold any load from 25% to 100%. Below that the reactor stays at 25% and the bypass takes the spare steam | ARIS, section 10.3 |
+| Automatic boron | Dilutes or borates until the rods are back where they belong at this power, mostly because of xenon | Division of work between rods and boron: T1391, section 4.6.2.2 |
+| Power limitation | Drops rods within a second when the load is lost, or when a coolant or feedwater pump stops | Partial trip of the US EPR. The power levels, 60% and 55%, are assumptions |
+| House load | When the grid is lost, the generator keeps powering the plant itself | ARIS, section on electrical systems |
+| Reactor trip on slow coolant pumps | Two pumps or more below 90% speed | US EPR has trips on pump speed and on flow in two loops. The value is an assumption |
+
+In a real partial trip a few rods fall all the way in. Here all control groups fall part of the way, which is the same
+for a core without a power shape. The limitation only works with the rods on automatic, so that manual control stays a challenge.
+
+### Load changes the EPR is designed for
+
+Simulated with automatic rods, starting from a steady plant. None of them trips the reactor or releases steam outside.
+
+| Event | Source | Primary pressure | Highest steam pressure |
+| --- | --- | --- | --- |
+| 100-60-100% at 5% per minute | ARIS, T1391 | 154.5 to 156.3 bar | 87.6 bar |
+| 60-25-60% at 2.5% per minute | ARIS, T1391 | 154.2 to 156.4 bar | 87.6 bar |
+| 100-60-100% at 10% per minute | ARIS | 154.3 to 156.3 bar | 87.8 bar |
+| Steps from 100% to 90% and back | T1391 | 154.2 to 156.5 bar | 81.1 bar |
+| Full load rejection to house load | ARIS, T1391 | 147.5 to 155.2 bar | 91.7 bar |
+| Turbine trip from 100% | ARIS, T1391 | 148.3 to 155.6 bar | 92.7 bar |
+| One of four coolant pumps lost at 100% | ARIS | 152.5 to 156.7 bar | 81.1 bar |
+| One of two feedwater pumps lost at 100% | ARIS, T1391 | 151.1 to 155.7 bar | 87.5 bar |
+
+The relief valves open at 95 bar, and the reactor trips at 132.2 and 165.7 bar.
+
+Not simulated: grey rods, primary frequency control, and the failure of a control system.
+
 ## Assumptions
 
 No published EPR value was found for these.
@@ -70,7 +106,9 @@ No published EPR value was found for these.
 | Steam relief valves | Open from 95 to 100 bar | Above the no-load pressure |
 | Charging flow for boron changes | 10 kg/s of pure water, 2.5 kg/s of 7000 ppm boric acid | About 2 ppm per minute down and 3 ppm per minute up, faster than xenon changes. T1391 gives 7000 ppm for the EPR's extra boration system |
 | Net flow of the level control | Up to 10 kg/s | Order of magnitude of the generic plant |
-| Condenser, cooling tower, rotor inertia, diesel and auxiliary pumps | Scaled from the first version of the simulator | |
+| Rotor inertia | 10 000 MJ at 1500 rpm | About 5 s at the generator rating, usual for large turbine generators |
+| Pressure loss between steam generators and turbine | 2 bar at rated flow | Lets the four steam generators share one header, with check valves against reverse flow |
+| Condenser, cooling tower, diesel and auxiliary pumps | Scaled from the first version of the simulator | |
 | Pump repair, stuck rod, grid outage | 1.5 h, 3 h, 2 h | Chosen for the game |
 | Reactivity coefficients, rod and boron worth, xenon worth, delayed neutrons | Unchanged from the first version | They need the core design chapter of an EPR safety report |
 
@@ -101,15 +139,19 @@ The EPR's batteries last two hours, and its blackout diesels have to be started 
 - The core is a single point: no axial power shape or xenon oscillations.
 - The pressurizer steam is always saturated, and the density of the loop water does not depend on pressure.
 - No safety injection, no breaks, and no boiling crisis: fuel only overheats when flow is low or water is missing.
-- The reactor trips when the turbine trips above 50% power. A real EPR is designed to ride through this.
+- The load angle depends on the difference between output and national demand. On a real grid it depends on the
+  generator's own output, and a surplus shows up as a higher frequency.
+- With the rods on manual, a turbine trip above 50% power trips the reactor.
 
 ## Checks
 
 `npm test` covers the IF97 verification values, the rated steady state, conservation of primary water, pressure
-after a SCRAM, a 10% load step, ramps of 5% and 10% per minute between 60% and 100% (ARIS), the 30 minutes without
-feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions. It also compares xenon
+after a SCRAM, every load change in the table above, ten hours at half load, a day of following the grid, the 30 minutes
+without feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions. It also compares xenon
 with its analytical solution, decay heat with ANS-5.1, and one scenario at three clock speeds.
 
-Halving the integration step from 0.05 s to 0.025 s was checked by hand. The lowest pressure after a SCRAM moves by
-0.01 bar, and the meltdown in an untouched blackout by 3 s in 4.7 hours. The meltdown without feedwater and protection is
-more sensitive: 1734 s, 1831 s with half the step and 1879 s with a quarter, so its timing is only good to about 10%.
+Smaller integration steps, 0.025 s and 0.0125 s instead of 0.05 s, were checked by hand. The lowest pressure after a
+SCRAM moves by 0.01 bar, the pressures in the load change table by at most 0.02 bar in the events that were compared (load
+rejection, turbine trip, a 10% per minute ramp and a lost feedwater pump), and the meltdown in an untouched blackout by
+one minute in 4.7 hours. The meltdown without feedwater and protection is more sensitive: 1514 s, 1599 s with half the
+step and 1641 s with a quarter, so its timing is only good to about 10%.

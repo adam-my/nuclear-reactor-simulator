@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { HOUR, MINUTE } from "../src/simulation/clock";
 import { Plant, SCENARIOS } from "../src/simulation/plant";
+import { FASTEST_RAMP } from "../src/simulation/turbine";
 
 const RUNS_PER_BATCH = 12;
 
@@ -18,15 +19,19 @@ export function fuzz(batch: number) {
     const rnd = random(seed);
     const p = new Plant(SCENARIOS[seed % 3].id);
     p.autoProtection = rnd() < 0.5;
-    p.linkedRods = rnd() < 0.5;
+    p.rodMode = (["auto", "linked", "independent"] as const)[Math.floor(rnd() * 3)];
     const pumps = [...p.sgs.map((sg) => sg.pump), ...p.feedPumps, ...p.cooling.pumps, p.auxCoolantPump, p.auxFeedPump, p.diesel];
     const valves = [...p.sgs.flatMap((sg) => [sg.feedValve, sg.steamValve]), p.dumpValve, p.reliefValve];
     const actions = [
       () => p.setRodTarget(Math.floor(rnd() * 3), rnd()),
-      () => p.setGovernor(rnd()),
+      () => p.setLoad(rnd()),
+      () => { p.turbine.ramp = [0.025 / 60, 0.1 / 60, FASTEST_RAMP][Math.floor(rnd() * 3)]; },
+      () => p.setRodMode(rnd() < 0.7 ? "auto" : "independent"),
+      () => { p.remoteDispatch = true; },
+      () => { if (rnd() < 0.3) p.disconnectGrid(); },
       () => { pumps[Math.floor(rnd() * pumps.length)].on = rnd() < 0.5; },
       () => { valves[Math.floor(rnd() * valves.length)].open = rnd() < 0.5; },
-      () => { p.boronMode = (["dilute", "hold", "borate"] as const)[Math.floor(rnd() * 3)]; },
+      () => { p.boronMode = (["dilute", "hold", "borate", "auto"] as const)[Math.floor(rnd() * 4)]; },
       () => p.reset(),
       () => p.connectGrid(),
       () => { if (rnd() < 0.2) p.scram(); },

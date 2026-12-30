@@ -22,7 +22,8 @@ const SHELL_CAPACITY = 440; // MJ/K, 80 t of water at 5.5 kJ/(kg K)
 /** Useful heat content of steam relative to feedwater. */
 export const STEAM_ENERGY = LATENT + FEED_HEATING;
 
-export const DUMP_TEMP = NO_LOAD_TEMP; // steam dump starts opening
+export const DUMP_TEMP = NO_LOAD_TEMP;
+export const DUMP_PRESSURE = saturationPressure(DUMP_TEMP); // bar, the bypass starts opening
 // Assumption: the relief valves work between the no-load pressure of 87 bar and the design pressure of 100 bar.
 export const RELIEF_TEMP = saturationTemp(95); // relief valves start lifting by themselves
 const RELIEF_FULL_TEMP = saturationTemp(100);

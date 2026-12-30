@@ -28,8 +28,8 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: `Spin the turbine to ${SYNC_RPM} rpm`,
-      how: "Open the turbine governor to 10%.",
-      why: "The grid runs at 50 Hz. A 4-pole generator must turn at exactly 1500 rpm before it may be connected.",
+      how: "Switch the rods to Auto, then set the turbine load to 30%.",
+      why: "On automatic the rods hold 25% power until the turbine needs more. The grid runs at 50 Hz. A 4-pole generator must turn at exactly 1500 rpm before it may be connected.",
       done: online || p.turbine.atSpeed,
     },
     {
@@ -40,8 +40,8 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: "Meet the demand",
-      how: "Open the governor in steps and withdraw rods to keep the steam between 564 K and 573 K. Xenon builds up over the next day: press Dilute to make up for it.",
-      why: "The turbine takes heat out, the reactor puts heat in. Steam getting colder means the turbine is taking too much. Producing far more than the demand pushes the generator out of phase, and it disconnects.",
+      how: "Raise the turbine load to the demand, or press Follow grid. Set Boron to Auto to make up for xenon.",
+      why: "The turbine takes heat out, so the coolant cools down and the rods withdraw until the reactor makes as much heat again. Producing far more than the demand pushes the generator out of phase, and it disconnects.",
       done: online && p.electricPower > 0.95 * p.demand,
     },
   ];

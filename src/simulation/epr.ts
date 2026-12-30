@@ -12,6 +12,8 @@ const CELSIUS = 273.15;
 // Power
 export const RATED_THERMAL = 4590; // MW [ARIS]
 export const RATED_ELECTRIC = 1770; // MW gross [ARIS]
+/** Used by the plant itself: gross minus the 1650 MW net output [ARIS]. */
+export const HOUSE_LOAD = 120; // MW
 
 // Primary circuit
 export const CORE_INLET = 295.2 + CELSIUS; // K [ARIS]
