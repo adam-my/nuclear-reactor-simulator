@@ -29,6 +29,9 @@ export default function ReactorSlice({ rows }: { rows: SliceCell[][] }) {
     );
 }
 
+const COLUMNS = "ABCDEFGHJKLMNPRST"; // without I, O and Q, as in the EPR documents
+
+/** Fuel assemblies row by row from the top, named by column letter and row number. Row 1 is at the bottom. */
 export function generateSlice(radius: number): { name: string; dx: number; dy: number }[][] {
     const rows = [];
     const half = Math.floor(radius);
@@ -36,10 +39,7 @@ export function generateSlice(radius: number): { name: string; dx: number; dy: n
         const row = [];
         for (let j = -half; j <= half; j++) {
             if (Math.hypot(i, j) <= radius) {
-                const x = j + half;
-                const y = i + half;
-                const letter = String.fromCharCode(65 + x);
-                row.push({ name: `${letter}${y < 9 ? '0' : ''}${y + 1}`, dx: j, dy: i });
+                row.push({ name: `${COLUMNS[j + half]}${half - i + 1}`, dx: j, dy: i });
             }
         }
         rows.push(row);

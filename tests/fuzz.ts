@@ -17,16 +17,18 @@ export function fuzz(batch: number) {
   };
   for (let seed = first; seed < first + RUNS_PER_BATCH; seed++) {
     const rnd = random(seed);
-    const p = new Plant(SCENARIOS[seed % 3].id);
+    const p = new Plant(SCENARIOS[seed % SCENARIOS.length].id);
     p.autoProtection = rnd() < 0.5;
-    p.rodMode = (["auto", "linked", "independent"] as const)[Math.floor(rnd() * 3)];
-    const pumps = [...p.sgs.map((sg) => sg.pump), ...p.feedPumps, ...p.cooling.pumps, p.auxCoolantPump, p.auxFeedPump, p.diesel];
+    p.rodMode = (["auto", "sequence", "bank"] as const)[Math.floor(rnd() * 3)];
+    const pumps = [...p.sgs.map((sg) => sg.pump), ...p.feedPumps, ...p.cooling.pumps, p.auxCoolantPump, p.emergencyFeedPump, p.diesel];
     const valves = [...p.sgs.flatMap((sg) => [sg.feedValve, sg.steamValve]), p.dumpValve, p.reliefValve];
     const actions = [
-      () => p.setRodTarget(Math.floor(rnd() * 3), rnd()),
+      () => p.setRodTarget(Math.floor(rnd() * 5), rnd()),
       () => p.setLoad(rnd()),
+      () => p.setOffsetControl(rnd() < 0.5),
+      () => p.driveRods((["withdraw", "stop", "insert"] as const)[Math.floor(rnd() * 3)]),
       () => { p.turbine.ramp = [0.025 / 60, 0.1 / 60, FASTEST_RAMP][Math.floor(rnd() * 3)]; },
-      () => p.setRodMode(rnd() < 0.7 ? "auto" : "independent"),
+      () => p.setRodMode(rnd() < 0.7 ? "auto" : "bank"),
       () => { p.remoteDispatch = true; },
       () => { if (rnd() < 0.3) p.disconnectGrid(); },
       () => { pumps[Math.floor(rnd() * pumps.length)].on = rnd() < 0.5; },
@@ -40,9 +42,11 @@ export function fuzz(batch: number) {
       actions[Math.floor(rnd() * actions.length)]();
       p.advance(rnd() < 0.02 ? HOUR : rnd() * 2 * MINUTE);
       const z = p.pressurizer;
-      const state = [p.hotLeg, p.coldLeg, z.pressure, z.level, z.steam, z.totalMass, p.reactor.fuelTemp, p.reactor.neutrons, ...p.sgs.map((sg) => sg.temp)];
+      const state = [p.hotLeg, p.coldLeg, z.pressure, z.level, z.steam, z.totalMass, p.reactor.fuelTemp, p.reactor.neutrons, p.reactor.axialOffset, p.reactor.xenon, ...p.sgs.map((sg) => sg.temp)];
       const where = `seed ${seed}, ${p.time.toFixed(0)} s: ${state.map((v) => v.toPrecision(5)).join(" ")}`;
       assert.ok(state.every(Number.isFinite), where);
+      assert.ok(p.reactor.shape.power.every((v) => v >= 0) && Math.abs(p.reactor.axialOffset) <= 1, where);
+      assert.ok(p.reactor.rods.flat().every((v) => v >= 0 && v <= 1), where);
       assert.ok(z.pressure > 0 && z.pressure <= 176.01, where);
       assert.ok(z.steam >= 0 && z.level >= 0 && z.level <= 1 && z.totalMass > 0, where);
     }

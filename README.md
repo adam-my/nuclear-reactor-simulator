@@ -37,19 +37,25 @@ Before the generator can connect, it has to turn at 1500 rpm and be in phase wit
 
 ### Follow the load
 
-A modern plant does not run flat out all the time. With the rods on **Auto**, pick a rate per minute and move the **Turbine load**: the rods follow by keeping the coolant temperature on target, the way an EPR does. Switch them to **Linked** and try to do it yourself.
+A modern plant does not run flat out all the time. With the rods on **Auto**, pick a rate per minute and move the **Turbine load**: the rods follow by keeping the coolant temperature on target, the way an EPR does. Switch them to **Sequence** and try to do it yourself.
 
 ### Lose the grid at full power
 
-Press **Drop** at full power. The turbine valves slam shut, the control rods drop part of the way into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. The **Grid** tab shows the frequency of the European grid dip by a tenth of a hertz. Wait for the waves to line up, press **Sync**, and go back to full power.
+Press **OPEN BREAKER** at full power. The turbine valves slam shut, two banks of control rods drop into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. The **Grid** tab shows the frequency of the European grid dip by a tenth of a hertz. Wait for the waves to line up, press **Sync**, and go back to full power.
 
 ![House load after losing the grid at full power](screenshots/house-load.png)
 
+### Tame the xenon swing
+
+In a core more than four metres high, power can swing slowly between the top and the bottom. Where there is little xenon, power goes up, and hours later that same power has made new xenon and drives it away again. In the **Xenon swing** scenario a clumsy load change has set this off. Open the **Core** tab and keep the dot inside the green band by moving bank **P3** a few percent at a time. Do nothing, and the fuel reaches its operating limit within hours. The tab counts the time you spend outside the band. **AO control: Auto** shows how the plant does it.
+
+![The Core tab during a xenon swing: too much power at the top](screenshots/axial.png)
+
 ### Shape the core
 
-Switch the rods to **Independent** and move each group on its own. The core map shows the neutron flux, fuel temperature or rod positions, and the **Reactivity** tab shows what is pushing the chain reaction up or down.
+Switch the rods to **Bank** and move each bank on its own. The core map shows the neutron flux, fuel temperature or the 89 rod clusters at their real EPR positions, and the **Reactivity** tab shows what is pushing the chain reaction up or down.
 
-![Rod groups at different depths, with the reactivity balance](screenshots/rod-control.png)
+![Rod banks at different depths, with the reactivity balance](screenshots/rod-control.png)
 
 ### Balance the boron
 
@@ -59,19 +65,19 @@ Boron in the primary water absorbs neutrons too. Press **Dilute** or **Borate** 
 
 ### Get poisoned by xenon
 
-Run at full power, press **SCRAM**, and set the clock to 600x. Xenon keeps building up for eight hours after the shutdown and absorbs neutrons, which makes restarting harder until it decays. It takes a day to get back to normal.
+Run at full power, press **REACTOR TRIP**, and set the clock to 600x. Xenon keeps building up for eight hours after the shutdown and absorbs neutrons, which makes restarting harder until it decays. It takes a day to get back to normal.
 
-![Xenon building up for eight hours after a SCRAM](screenshots/xenon.png)
+![Xenon building up for eight hours after a reactor trip](screenshots/xenon.png)
 
 ### Survive a blackout
 
-In the **Blackout** scenario, the grid fails at full power and the diesel generator is off. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool. The steam generators hold enough water for two hours, and the grid stays away for eight.
+In the **Blackout** scenario, the grid fails at full power and the diesel generator is off. The chain reaction stops, but decay heat does not. Switch on the emergency diesel (**EDG**) and the pumps it can run (**EFWP**, **ACP**) to keep the reactor cool. The steam generators hold enough water for two hours, and the grid stays away for eight.
 
 ![Station blackout: pumps stopped, steam generators venting](screenshots/blackout.png)
 
 ### Melt it down
 
-Start at **Full power**, set the rods to **Linked**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, 25 minutes later on the plant clock, you get to see this:
+Start at **Full power**, set the rods to **Bank**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the top of the core has been dry for a while, 15 minutes later on the plant clock, you get to see this:
 
 | Fuel damage                                                       | Meltdown                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -83,11 +89,12 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 
 ## What is simulated
 
-- **Reactor:** delayed neutrons, control rods, fuel and coolant temperature feedback, xenon and decay heat
+- **Reactor:** delayed neutrons, five control rod banks and a shutdown bank, fuel and coolant temperature feedback, xenon and decay heat
+- **Power over the height of the core:** 20 slices with their own temperature, xenon and rods, so that power can swing between top and bottom
 - **Four coolant loops**, each with its own pump and steam generator
 - **Pressurizer:** primary pressure and level, with heaters, spray and safety valves
 - **Boron** in the primary water, diluted or added by the operator or automatically
-- **Automatic control:** rods that follow the turbine load, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
+- **Automatic control:** rods that follow the turbine load and keep the power evenly spread, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
 - **Turbine and generator:** speed, grid phase and load angle
 - **Grid:** the frequency dips when a plant this size drops out, until others take over
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient

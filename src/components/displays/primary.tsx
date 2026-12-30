@@ -77,7 +77,7 @@ export default function Primary({ plant, range, setRange }: Props) {
             ]}
           />
           <Chart
-            {...shared} title="Boron" unit="ppm" min={0} max={2000}
+            {...shared} title="Boron" unit="ppm" min={0} max={2400}
             series={[{ label: "Boron", color: "#3987e5", values: history.map((s) => s.boron) }]}
           />
         </div>

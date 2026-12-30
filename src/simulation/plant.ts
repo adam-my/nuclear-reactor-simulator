@@ -1,27 +1,34 @@
 import { DAY, formatDuration, HOUR, MINUTE } from "./clock";
-import { type BoronAction, insertionAfter, MIN_AUTO_POWER, ReactorControl } from "./control";
+import {
+  type BoronAction, HEAVY_BANKS, LIGHT_BANKS, MIN_AUTO_POWER, OFFSET_BAND, ReactorControl, sequence, sequenceLength,
+  sequencePosition,
+} from "./control";
 import { CoolingCircuit } from "./cooling";
 import {
   BYPASS_CAPACITY, CORE_INLET, CORE_OUTLET, HOT_SIDE_CAPACITY, LOOPS, PRIMARY_FLOW, RATED_ELECTRIC, RATED_THERMAL,
+  ROD_SPEED,
 } from "./epr";
 import { Pump, Valve } from "./fluid";
 import { FREQUENCY_RANGE, GRID_FREQUENCY, PowerGrid } from "./grid";
 import { History } from "./history";
 import { loopMass, Pressurizer } from "./pressurizer";
-import { FUEL_DAMAGE_TEMP, POWER_DEFECT, Reactor, ROD_GROUPS, SAFETY_BANK } from "./reactor";
+import {
+  CONTROL_BANKS, FUEL_DAMAGE_TEMP, FULL_POWER_RODS, POWER_DEFECT, QUARTERS, Reactor, REFERENCE_OFFSET,
+  ROD_BANKS, SHUTDOWN_BANK,
+} from "./reactor";
 import {
   DUMP_TEMP, LOW_LEVEL, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM, TRIP_LEVEL,
 } from "./steam-generator";
 import { steamFlows } from "./steam-header";
 import { OVERSPEED_RPM, SYNC_RPM, Turbine } from "./turbine";
-import { clamp, sum } from "./util";
+import { approach, clamp, sum } from "./util";
 
 const STEP = 0.05; // integration step, s
 const LOOP_FLOW = PRIMARY_FLOW / LOOPS; // MW/K carried by one loop at full flow
 const NATURAL_CIRCULATION = 0.04; // flow left with every pump stopped
 const AUX_COOLANT_FLOW = 0.08;
 const FEED_PUMP_CAPACITY = 0.6 * TOTAL_STEAM; // kg/s each
-const AUX_FEED_CAPACITY = 0.06 * TOTAL_STEAM; // kg/s
+const EMERGENCY_FEED_CAPACITY = 0.06 * TOTAL_STEAM; // kg/s
 const REPAIR_TIME = 1.5 * HOUR;
 const STUCK_ROD_TIME = 3 * HOUR;
 const GRID_OUTAGE = 2 * HOUR;
@@ -32,6 +39,8 @@ const FIRST_EVENT = 3 * HOUR;
 const QUIET_TIME = 10 * MINUTE;
 /** Pipes are drawn as if at most this much time, s, passed between two frames. Faster dashes seem to run backwards. */
 const MAX_TRAVEL = 0.2;
+/** Iodine and xenon moved towards the bottom (negative) or the top at the start of the xenon scenario. */
+const XENON_SWING: [number, number] = [-0.35, 0];
 
 // Reactor trip on primary pressure, bar. IAEA PCTRAN generic PWR (TCS-68, appendix A.1).
 const HIGH_PRESSURE_TRIP = 165.7;
@@ -57,6 +66,20 @@ const OFF_DEMAND = 0.1; // of rated output, difference from the demand that ligh
 const AUTO_RODS_FROM = 0.15; // power needed to switch automatic rods on
 const AUTO_RODS_LOST = 0.05;
 
+// Surveillance of the linear power density at the hottest spot of the core, W/cm.
+/** Limiting condition of operation: alarm, no more load, and rods may not make the peak worse [PCSR 4.4, 6.2]. */
+export const PEAK_POWER_LIMIT = 470;
+/** Second setting, which brings the power down. The report describes it without a value: assumption. */
+const PEAK_POWER_REDUCTION = 500;
+/** Reactor trip [PCSR 4.4, table 1]. */
+export const PEAK_POWER_TRIP = 590;
+const PEAK_POWER_RECOVERY = 0.05 / 60; // of rated power per second, once the peak is well below the limit
+/** Below this power the axial offset cannot do any harm. Assumption. */
+export const OFFSET_MATTERS_ABOVE = 0.3;
+
+/** Destroyed part of the core at which it no longer holds together. About as much melted at Three Mile Island. */
+const CORE_LOST = 0.5;
+
 const ALARM_MESSAGES: Record<string, string> = {
   "SG LEVEL LOW": "Steam generator level low.",
   "STEAM RELIEF": "Steam relief valves open.",
@@ -69,6 +92,8 @@ const ALARM_MESSAGES: Record<string, string> = {
   "FLOW LOW": "Core coolant flow low.",
   "REACT HIGH": "Reactor power above rated.",
   "XENON HIGH": "Xenon building up in the core.",
+  "AXIAL OFFSET": "Axial offset outside the target band.",
+  "LINEAR POWER": "Linear power density above the operating limit: load and rods blocked.",
 };
 
 export type AlarmState = "success" | "nominal" | "warning" | "error";
@@ -82,9 +107,9 @@ export type Alarm = {
 export type LogLevel = "info" | "warning" | "error";
 export type LogEntry = { id: number; time: number; level: LogLevel; text: string };
 export type BoronMode = BoronAction | "auto";
-/** Auto: the controller moves all groups. Linked: the operator moves them together. */
-export type RodMode = "auto" | "linked" | "independent";
-export type ScenarioId = "standby" | "power" | "blackout";
+/** Auto: the controller moves the banks. Sequence: the operator moves them one after the other. Bank: each on its own. */
+export type RodMode = "auto" | "sequence" | "bank";
+export type ScenarioId = "standby" | "power" | "xenon" | "blackout";
 export type Sample = {
   t: number;
   thermal: number;
@@ -97,11 +122,17 @@ export type Sample = {
   xenon: number;
   pressure: number;
   boron: number;
+  /** Axial offset of the power and of the xenon, %. */
+  offset: number;
+  xenonOffset: number;
+  /** Fission power, fraction of rated. */
+  neutrons: number;
 };
 
 export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
   { id: "standby", label: "Startup", help: "Hot, shut down plant. Bring it to power and connect it to the grid." },
   { id: "power", label: "Full power", help: "Plant running at 100%. Follow the grid demand." },
+  { id: "xenon", label: "Xenon swing", help: "The power swings between the top and the bottom of the core. Steady it by hand." },
   { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is off. Keep the core cool." },
 ];
 
@@ -120,9 +151,9 @@ export class Plant {
 
   auxCoolantPump = new Pump(false, 3, 3);
   feedPumps = [new Pump(true), new Pump(true)];
-  auxFeedPump = new Pump(false);
+  emergencyFeedPump = new Pump(false);
   dumpValve = new Valve(true);
-  /** Open = held open by the operator. Closed = automatic, opens only when the steam gets too hot. */
+  /** Main steam relief train. Open = held open by the operator. Closed = automatic, opens only when the steam gets too hot. */
   reliefValve = new Valve(false);
   diesel = new Pump(false, 3, 10);
 
@@ -140,7 +171,11 @@ export class Plant {
   boronMode: BoronMode = "hold";
   /** What the boron system is doing, also in automatic mode. */
   boronAction: BoronAction = "hold";
-  rodMode: RodMode = "linked";
+  rodMode: RodMode = "sequence";
+  /** Where the operator wants the control banks in sequence mode, in lengths of the core. */
+  private sequenceTarget = 0;
+  /** Seconds spent with the axial offset outside its band. */
+  outOfBand = 0;
   /** The grid operator sets the load target instead of the plant operator. */
   remoteDispatch = false;
   readonly control = new ReactorControl();
@@ -161,6 +196,8 @@ export class Plant {
   private nextEvent = FIRST_EVENT;
   private nextAlarmCheck = 0;
   private nextLimitation = 0;
+  /** Highest power that keeps the linear power density within its limit. */
+  private peakPowerLimit = 1;
   private pace = 1;
   private scheduledBlackout = -1;
   private acknowledged = new Set<string>();
@@ -169,14 +206,16 @@ export class Plant {
 
   constructor(public scenario: ScenarioId) {
     const running = scenario !== "standby";
-    this.reactor = new Reactor(running ? [0.3, 0.3, 0.3, 0] : [1, 1, 1, 0]);
+    this.reactor = new Reactor(running ? FULL_POWER_RODS : [1, 1, 1, 1, 1, 0]);
     this.sgs = [0, 1, 2, 3].map(() => new SteamGenerator(true));
 
     if (running) {
       this.turbine.connectAt(RATED_ELECTRIC);
       this.rodMode = "auto";
       this.boronMode = "auto";
+      this.control.reset(this.measurements, this.reactor.targets);
     } else {
+      this.sequenceTarget = sequenceLength(CONTROL_BANKS.length);
       this.reactor.makeCold(DUMP_TEMP);
       this.hotLeg = this.coldLeg = DUMP_TEMP;
       for (const sg of this.sgs) sg.temp = sg.coldLeg = DUMP_TEMP;
@@ -189,6 +228,10 @@ export class Plant {
     if (scenario === "blackout") {
       this.scheduledBlackout = 5;
       this.write("info", "Storm warning: grid operator reports unstable lines.");
+    } else if (scenario === "xenon") {
+      this.reactor.tiltXenon(...XENON_SWING);
+      this.setOffsetControl(false);
+      this.write("info", "Shift handover: full power. A botched load change left xenon at the bottom of the core, and the power is moving. Axial offset control is on manual.");
     } else {
       this.write("info", running
         ? "Shift handover: plant at full power, rods and boron on automatic. Match the grid demand."
@@ -239,37 +282,85 @@ export class Plant {
   get statusText(): { text: string; tone: "good" | "warn" | "bad" } {
     const r = this.reactor;
     if (this.meltdown) return { text: "CORE MELTDOWN", tone: "bad" };
-    if (r.fuelTemp > FUEL_DAMAGE_TEMP) return { text: "FUEL DAMAGE", tone: "bad" };
-    if (r.scrammed) return { text: "REACTOR SCRAM", tone: "bad" };
+    if (r.peakFuelTemp > FUEL_DAMAGE_TEMP) return { text: "FUEL DAMAGE", tone: "bad" };
+    if (r.scrammed) return { text: "REACTOR TRIP", tone: "bad" };
     if (r.neutrons < 1e-3 && r.reactivity.net < 0) return { text: "SUBCRITICAL", tone: "warn" };
     if (r.growthRate > 0.01) return { text: "POWER RISING", tone: "warn" };
     if (r.growthRate < -0.01) return { text: "POWER FALLING", tone: "warn" };
     return { text: "REACTOR STABLE", tone: "good" };
   }
 
-  setRodTarget(bank: number, insertion: number) {
-    if (this.reactor.scrammed) return;
-    if (this.rodMode === "independent") this.reactor.targets[bank] = clamp(insertion);
-    else this.setAllRods(insertion);
+  /** Whether the controller also looks after the axial offset. It leaves that to the operator otherwise. */
+  get offsetControl() {
+    return this.control.heavyTarget === null;
   }
 
-  /** Taking the rods in hand switches automatic control off. */
-  setAllRods(insertion: number) {
+  setOffsetControl(on: boolean) {
+    const { control, reactor } = this;
+    control.heavyTarget = on ? null : sequencePosition(HEAVY_BANKS.map((b) => reactor.targets[b]));
+  }
+
+  /** Distance of the axial offset from its reference. */
+  get offsetError() {
+    return this.reactor.axialOffset - REFERENCE_OFFSET;
+  }
+
+  /**
+   * Whether the difference between the power of the upper and the lower half, as a fraction of rated power (delta I), is
+   * close enough to its reference. At low power the same offset is worth less.
+   */
+  get offsetInBand() {
+    const { neutrons } = this.reactor;
+    return neutrons < OFFSET_MATTERS_ABOVE || Math.abs(this.offsetError) * neutrons <= OFFSET_BAND;
+  }
+
+  setRodTarget(bank: number, insertion: number) {
     if (this.reactor.scrammed) return;
-    if (this.rodMode === "auto") this.setRodMode("linked");
-    for (let b = 0; b < SAFETY_BANK; b++) this.reactor.targets[b] = clamp(insertion);
+    const first = this.rodMode === "auto" ? HEAVY_BANKS[0] : 0;
+    if (this.rodMode === "auto" && !this.offsetControl && bank >= first) {
+      this.control.heavyTarget = clamp(insertion + (bank - first) / 2, 0, sequenceLength(HEAVY_BANKS.length));
+    } else if (this.rodMode === "bank") this.reactor.targets[bank] = clamp(insertion);
+    else this.setSequence(insertion + bank / 2);
+  }
+
+  /** Taking the rods in hand switches automatic control off. @param position in lengths of the core, 0 = all out */
+  setSequence(position: number) {
+    if (this.reactor.scrammed) return;
+    this.setRodMode("sequence");
+    this.sequenceTarget = clamp(position, 0, sequenceLength(CONTROL_BANKS.length));
+  }
+
+  /** Where the operator wants the control banks. The drives may still be on their way there. */
+  get rodDemand() {
+    const { rodMode, reactor, control } = this;
+    if (reactor.scrammed) return reactor.targets.slice(0, SHUTDOWN_BANK);
+    if (rodMode === "sequence") return sequence(this.sequenceTarget, CONTROL_BANKS.length);
+    if (rodMode === "auto" && control.heavyTarget !== null) {
+      return [...LIGHT_BANKS.map((b) => reactor.targets[b]), ...sequence(control.heavyTarget, HEAVY_BANKS.length)];
+    }
+    return reactor.targets.slice(0, SHUTDOWN_BANK);
+  }
+
+  /** The three buttons of the rod drives. Only for manual modes, where they move the whole sequence. */
+  driveRods(command: "withdraw" | "stop" | "insert") {
+    if (command === "stop") {
+      if (this.rodMode === "bank") for (const b of CONTROL_BANKS) this.reactor.targets[b] = this.reactor.bankPosition(b);
+      else this.setSequence(sequencePosition(CONTROL_BANKS.map((b) => this.reactor.bankPosition(b))));
+    } else this.setSequence(command === "insert" ? Infinity : 0);
   }
 
   setRodMode(mode: RodMode) {
     if (mode === this.rodMode) return;
+    const { reactor } = this;
     if (mode === "auto") {
-      if (this.reactor.scrammed || this.reactor.neutrons < AUTO_RODS_FROM) {
+      if (reactor.scrammed || reactor.neutrons < AUTO_RODS_FROM) {
         this.write("warning", `Automatic rods need more than ${AUTO_RODS_FROM * 100}% reactor power.`);
         return;
       }
-      this.control.reset(this.reactor.neutrons - this.steamLoad);
-      this.write("info", "Rods on automatic: they follow the turbine load.");
+      this.control.reset(this.measurements, reactor.targets);
+      this.write("info", "Rods on automatic: average temperature and axial offset control.");
     } else if (this.rodMode === "auto") this.write("info", "Rods on manual.");
+    if (mode === "sequence") this.sequenceTarget = sequencePosition(reactor.targets.slice(0, SHUTDOWN_BANK));
     this.rodMode = mode;
   }
 
@@ -281,7 +372,7 @@ export class Plant {
     pump.on = on;
   }
 
-  scram(cause = "Manual SCRAM") {
+  scram(cause = "manual reactor trip") {
     if (this.reactor.scrammed) return;
     this.reactor.scram();
     this.write("error", `REACTOR TRIP: ${cause}.`);
@@ -289,7 +380,7 @@ export class Plant {
     if (this.turbine.breaker || this.turbine.island || this.turbine.target > 0) this.tripTurbine("reactor trip");
   }
 
-  tripTurbine(cause = "Manual turbine trip") {
+  tripTurbine(cause = "manual turbine trip") {
     const t = this.turbine;
     if (t.tripped) return;
     t.trip();
@@ -311,8 +402,9 @@ export class Plant {
       if (blocker) this.write("warning", `Reactor reset blocked: ${blocker}.`);
       else {
         r.scrammed = false;
-        r.targets[SAFETY_BANK] = 0;
-        this.write("info", "Reactor trip reset. Safety bank CR-X withdrawing.");
+        r.targets[SHUTDOWN_BANK] = 0;
+        this.sequenceTarget = sequenceLength(CONTROL_BANKS.length);
+        this.write("info", "Reactor trip reset. Shutdown bank N withdrawing.");
       }
     }
   }
@@ -394,7 +486,9 @@ export class Plant {
     this.stepControl(dt);
     this.stepBoron(dt);
 
-    const coreHeat = reactor.step(dt, this.coolantTemp, this.coreUncovered, this.coreFlow);
+    const coreHeat = reactor.step(dt, {
+      temp: this.coolantTemp, rise: this.hotLeg - this.coldLeg, flow: this.coreFlow, uncovered: this.coreUncovered,
+    });
     this.hotLeg += ((coreHeat - totalFlow * LOOP_FLOW * (this.hotLeg - this.coldLeg)) / HOT_SIDE_CAPACITY) * dt;
 
     this.dumpValve.step(dt);
@@ -409,7 +503,7 @@ export class Plant {
     this.dumpFlow = steam.bypassFlow;
 
     const capacity = FEED_PUMP_CAPACITY * (this.feedPumps[0].speed + this.feedPumps[1].speed)
-      + AUX_FEED_CAPACITY * this.auxFeedPump.speed;
+      + EMERGENCY_FEED_CAPACITY * this.emergencyFeedPump.speed;
     const wanted = sum(sgs.map((sg) => sg.feedDemand));
     const share = wanted > capacity ? capacity / wanted : 1;
 
@@ -445,7 +539,7 @@ export class Plant {
     this.stepEvents(dt);
     this.record();
 
-    if (reactor.integrity <= 0) {
+    if (reactor.integrity <= CORE_LOST) {
       this.meltdown = true;
       turbine.trip();
       turbine.electricPower = 0;
@@ -463,22 +557,55 @@ export class Plant {
     return this.turbine.steamFlow / TOTAL_STEAM;
   }
 
-  /** Highest power the running pumps can support. The limitation functions only work with automatic rods. */
+  /** Highest power the plant can support at the moment. The limitation functions only work with automatic rods. */
   private get powerLimit() {
-    if (this.rodMode !== "auto") return 1;
+    // No more load while the linear power density is over its limit.
+    const load = this.reactor.peakLinearPower > PEAK_POWER_LIMIT ? this.turbine.setpoint : 1;
+    if (this.rodMode !== "auto") return load;
     return Math.min(
+      load,
+      this.peakPowerLimit,
       this.sgs.every((sg) => sg.pump.running) ? 1 : PUMP_LOST_LIMIT,
       this.feedPumps.every((pump) => pump.running) ? 1 : FEED_LOST_LIMIT,
     );
   }
 
+  private get measurements() {
+    const { neutrons, axialOffset, blocked } = this.reactor;
+    return { power: neutrons, load: this.steamLoad, coolantTemp: this.coolantTemp, axialOffset, blocked };
+  }
+
+  /** Limiting conditions of operation for the power shape. */
+  private stepSurveillance(dt: number) {
+    const { reactor } = this;
+    const peak = reactor.peakLinearPower;
+    // Withdrawn rods leave more power at the top, inserted rods push it down.
+    reactor.blocked = peak <= PEAK_POWER_LIMIT ? null : reactor.peakInUpperHalf ? "withdrawal" : "insertion";
+    if (peak > PEAK_POWER_REDUCTION) {
+      this.peakPowerLimit = Math.min(this.peakPowerLimit, (reactor.neutrons * PEAK_POWER_LIMIT) / peak);
+      reactor.blocked = null; // the rods are needed to bring the power down
+    } else if (peak < 0.95 * PEAK_POWER_LIMIT) this.peakPowerLimit = Math.min(1, this.peakPowerLimit + PEAK_POWER_RECOVERY * dt);
+    if (!this.offsetInBand) this.outOfBand += dt;
+  }
+
   private stepControl(dt: number) {
     const { reactor, turbine, control } = this;
     if (this.remoteDispatch && turbine.breaker) turbine.target = clamp(this.demand / RATED_ELECTRIC);
+    this.stepSurveillance(dt);
+    if (reactor.scrammed) {
+      if (this.rodMode === "auto") this.setRodMode("sequence");
+      return;
+    }
+    if (this.rodMode === "sequence") {
+      // Moves the banks through the sequence at the speed of the drives, so that the overlap is kept on the way.
+      const position = approach(sequencePosition(reactor.targets.slice(0, SHUTDOWN_BANK)), this.sequenceTarget, ROD_SPEED * dt);
+      sequence(position, CONTROL_BANKS.length).forEach((insertion, b) => { reactor.targets[b] = insertion; });
+      return;
+    }
     if (this.rodMode !== "auto") return;
     const power = reactor.neutrons;
-    if (reactor.scrammed || power < AUTO_RODS_LOST) {
-      this.setRodMode("linked");
+    if (power < AUTO_RODS_LOST) {
+      this.setRodMode("sequence");
       return;
     }
 
@@ -488,22 +615,23 @@ export class Plant {
     const limit = Math.min(this.powerLimit, power - load > LOAD_LOST ? Math.max(MIN_AUTO_POWER, goal) : 1);
     if (this.time >= this.nextLimitation && power > limit + 0.1) {
       this.nextLimitation = this.time + LIMITATION_PAUSE;
-      const position = sum([0, 1, 2].map((b) => reactor.bankPosition(b))) / 3;
-      reactor.fastInsert(insertionAfter(position, -POWER_DEFECT * (power - limit)));
-      this.write("warning", `Power limitation: rods dropped to bring the reactor to ${Math.round(limit * 100)}%.`);
+      reactor.dropBanks(POWER_DEFECT * (power - limit));
+      this.write("warning", `Partial trip: rod banks dropped to bring the reactor to ${Math.round(limit * 100)}%.`);
     }
-    if (reactor.runback) return;
-
-    const speed = control.rodSpeed(dt, { power, load, coolantTemp: this.coolantTemp });
-    for (let b = 0; b < SAFETY_BANK; b++) reactor.targets[b] = clamp(reactor.targets[b] + speed * dt);
+    if (reactor.partialTrip) {
+      control.follow(reactor.targets);
+      return;
+    }
+    const targets = control.rods(dt, this.measurements);
+    targets.forEach((insertion, b) => { reactor.targets[b] = insertion; });
   }
 
   /** Charging replaces primary water with pure water or boric acid, so the change slows down as it nears the goal. */
   private stepBoron(dt: number) {
-    const { neutrons, scrammed, targets } = this.reactor;
+    const { neutrons, scrammed } = this.reactor;
     if (this.boronMode !== "auto") this.boronAction = this.boronMode;
     else if (scrammed || neutrons < AUTO_RODS_LOST) this.boronAction = "hold";
-    else this.boronAction = this.control.stepBoron(this.boronAction, sum(targets.slice(0, SAFETY_BANK)) / SAFETY_BANK, neutrons);
+    else this.boronAction = this.control.stepBoron(this.boronAction, sum(LIGHT_BANKS.map((b) => this.reactor.bankWorth(b))), this.measurements);
     const action = this.boronAction;
     if (action === "hold" || !this.backupAvailable) return;
     const [flow, target] = action === "borate" ? [BORATION_FLOW, BORIC_ACID] : [DILUTION_FLOW, 0];
@@ -524,11 +652,11 @@ export class Plant {
     const main = this.mainPower;
     const wasRunning = this.diesel.running;
     this.diesel.step(dt, true);
-    if (!wasRunning && this.diesel.running) this.write("info", main ? "Diesel generator running on standby." : "Diesel generator running: ACP and AFP have power.");
+    if (!wasRunning && this.diesel.running) this.write("info", main ? "Diesel generator running on standby." : "Diesel generator running: ACP and EFWP have power.");
     for (const sg of this.sgs) sg.pump.step(dt, main);
     for (const p of [...this.feedPumps, ...this.cooling.pumps]) p.step(dt, main);
     this.auxCoolantPump.step(dt, this.backupAvailable);
-    this.auxFeedPump.step(dt, this.backupAvailable);
+    this.emergencyFeedPump.step(dt, this.backupAvailable);
 
     for (const { pump, name } of this.pumps()) {
       if (pump.fault <= 0) continue;
@@ -543,6 +671,7 @@ export class Plant {
   private reactorTripCondition(): string | null {
     const r = this.reactor;
     if (r.neutrons > 1.15) return "neutron power above 115%";
+    if (r.peakLinearPower > PEAK_POWER_TRIP) return "high linear power density";
     if (r.neutrons > 1e-3 && r.neutrons < 0.15 && r.growthRate > 1 / 6) return "power rising too fast (period < 6 s)";
     if (this.hotLeg > this.boilingTemp - 5) return "coolant close to boiling";
     if (this.pressurizer.pressure > HIGH_PRESSURE_TRIP) return "primary pressure high";
@@ -582,9 +711,9 @@ export class Plant {
     const pick = Math.random();
     if (pick < 0.12) this.loseGrid(GRID_OUTAGE, true);
     else if (pick < 0.3) {
-      const bank = Math.floor(Math.random() * SAFETY_BANK);
-      this.reactor.stuck = { bank, rod: Math.floor(Math.random() * 3), time: STUCK_ROD_TIME };
-      this.write("error", `A control rod in ${ROD_GROUPS[bank]} is stuck.`);
+      const bank = Math.floor(Math.random() * SHUTDOWN_BANK);
+      this.reactor.stuck = { bank, rod: Math.floor(Math.random() * QUARTERS), time: STUCK_ROD_TIME };
+      this.write("error", `A control rod of bank ${ROD_BANKS[bank].name} is stuck.`);
     } else if (pick < 0.42) {
       this.cooling.ambient = 288 + Math.random() * 14;
       this.write("warning", `Weather change: outside air is now ${Math.round(this.cooling.ambient - 273.15)} °C.`);
@@ -615,10 +744,10 @@ export class Plant {
   private pumps() {
     return [
       ...this.sgs.map((sg, i) => ({ pump: sg.pump, name: `RCP-${i + 1}` })),
-      ...this.feedPumps.map((pump, i) => ({ pump, name: `FWP-${i + 1}` })),
+      ...this.feedPumps.map((pump, i) => ({ pump, name: `MFWP-${i + 1}` })),
       ...this.cooling.pumps.map((pump, i) => ({ pump, name: `CWP-${i + 1}` })),
       { pump: this.auxCoolantPump, name: "ACP" },
-      { pump: this.auxFeedPump, name: "AFP" },
+      { pump: this.emergencyFeedPump, name: "EFWP" },
     ];
   }
 
@@ -639,6 +768,9 @@ export class Plant {
       xenon: this.reactor.reactivity.xenon,
       pressure: this.pressurizer.pressure,
       boron: this.reactor.boron,
+      offset: 100 * this.reactor.axialOffset,
+      xenonOffset: 100 * this.reactor.xenonOffset,
+      neutrons: this.reactor.neutrons,
     };
   }
 
@@ -652,7 +784,6 @@ export class Plant {
     const t = this.turbine;
     const z = this.pressurizer;
     const online = t.breaker && this.electricPower > 0;
-    const groups = [0, 1, 2].map((b) => r.bankPosition(b));
     const critical = r.neutrons > 0.02 && !r.scrammed;
     const cell = (label: string, on: boolean, state: AlarmState, help: string, steady = false): Alarm => ({
       label, help, state: on ? state : "nominal", steady: steady || this.acknowledged.has(label),
@@ -660,26 +791,26 @@ export class Plant {
     return [
       cell("POWER OUTPUT", online, "success", "The generator is feeding the grid."),
       cell("NO GRID", !this.gridAvailable, "error", "The outside grid is gone. Main pumps only run as long as the generator powers the plant itself."),
-      cell("BACKUP POWER", !this.gridAvailable && this.diesel.running, "warning", "The diesel is powering ACP and AFP."),
+      cell("BACKUP POWER", !this.gridAvailable && this.diesel.running, "warning", "The diesel is powering ACP and EFWP."),
       cell("POWER LOST", !this.backupAvailable, "error", "No grid and no diesel: no pump can run. Switch EDG on."),
 
       cell("REACTOR OPERAT", critical, "success", "The chain reaction is running at power."),
       cell("REACTOR STARTUP", !r.scrammed && r.neutrons <= 0.02 && r.reactivity.net > -300, "success", "The core is at or close to criticality."),
       cell("REACTOR SHTDWN", r.scrammed || (r.neutrons <= 0.02 && r.reactivity.net <= -300), "warning", "The core is subcritical.", true),
-      cell("REACTOR SCRAM", r.scrammed, "error", "All rods were dropped. Fix the cause, then press Reset trips."),
+      cell("REACTOR TRIP", r.scrammed, "error", "All rods were dropped. Fix the cause, then press Reset trips."),
 
       cell("REACT INCR", r.growthRate > 0.004, "warning", "Reactor power is increasing. Blinks when the period is below 15 s.", r.growthRate < 1 / 15),
       cell("REACT DECR", r.neutrons > 1e-3 && r.growthRate < -0.004, "warning", "Reactor power is decreasing.", true),
       cell("REACT HIGH", r.neutrons > 1.04, "error", `Power is above the rated ${RATED_THERMAL} MWth.`),
       cell("FLOW LOW", this.coreFlow < 0.7, "error", "Coolant is moving too slowly through the core."),
 
-      cell("RODS ZERO", groups.every((p) => p < 0.01), "warning", "Rods fully withdrawn: no control margin left.", true),
-      cell("RODS MAX", groups.every((p) => p > 0.99), "warning", "Rods fully inserted.", true),
+      cell("AXIAL OFFSET", !this.offsetInBand, "warning", `The power has shifted too far to the ${this.offsetError > 0 ? "top" : "bottom"} of the core: more than ${OFFSET_BAND * 100}% of rated power away from its reference. See the Core tab.`),
+      cell("LINEAR POWER", r.peakLinearPower > PEAK_POWER_LIMIT, "error", `The hottest spot of the fuel makes more than ${PEAK_POWER_LIMIT} W/cm. Load increase and rod ${r.peakInUpperHalf ? "withdrawal" : "insertion"} are blocked. The reactor trips at ${PEAK_POWER_TRIP} W/cm.`),
       cell("RODS MOVING", r.rodsMoving, "warning", "Rods are travelling to their target.", true),
       cell("RODS FAIL", r.stuck !== null, "error", "A rod is stuck and ignores commands."),
 
       cell("SG LEVEL LOW", this.sgs.some((sg) => sg.level < LOW_LEVEL), "error", "A steam generator is running dry. Check feedwater."),
-      cell("STEAM RELIEF", this.sgs.some((sg) => sg.reliefFlow > 1), "warning", `Steam is vented outside, because it is above ${Math.round(RELIEF_TEMP)} K or SRV is held open. This uses up water.`),
+      cell("STEAM RELIEF", this.sgs.some((sg) => sg.reliefFlow > 1), "warning", `Steam is vented outside, because it is above ${Math.round(RELIEF_TEMP)} K or MSRT is held open. This uses up water.`),
       cell("COOLANT HOT", this.hotLeg > this.boilingTemp - 10, "error", `At this pressure the coolant boils at ${Math.round(this.boilingTemp)} K.`),
       cell("XENON HIGH", r.xenon > 1.3, "warning", "Xenon is absorbing neutrons. It fades with time.", true),
 

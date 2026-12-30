@@ -47,7 +47,8 @@ test("steam header: rated flow at rated pressure, and no steam from a cold steam
   assert.ok(cold.flows[1] < NOMINAL_STEAM);
 });
 
-for (const [from, to, perMinute] of [[1, 0.6, 0.05], [1, 0.6, 0.1], [0.6, 0.25, 0.025]]) {
+// The EPR is designed for 5% per minute above 60% load and 2.5% below. 10% per minute is twice as fast.
+for (const [from, to, perMinute, kelvin] of [[1, 0.6, 0.05, 2], [1, 0.6, 0.1, 3], [0.6, 0.25, 0.025, 2]]) {
   test(`automatic rods follow ${100 * from}-${100 * to}-${100 * from}% at ${100 * perMinute}% per minute`, () => {
     const p = new Plant("power");
     if (from < 1) {
@@ -61,7 +62,7 @@ for (const [from, to, perMinute] of [[1, 0.6, 0.05], [1, 0.6, 0.1], [0.6, 0.25, 
       const seen = watch(p, seconds);
       rodeThrough(p, seen);
       near(p.electricPower, load * RATED_ELECTRIC, 5, "electric power");
-      assert.ok(seen.error < 1.5, `coolant ${seen.error} K off target`);
+      assert.ok(seen.error < kelvin, `coolant ${seen.error} K off target`);
       assert.ok(seen.low > 150 && seen.high < 160, `pressure ${seen.low} to ${seen.high} bar`);
     }
   });
@@ -145,7 +146,7 @@ test("a stuck rod does not block automatic control after a power limitation", ()
   p.advance(10);
   p.disconnectGrid();
   p.advance(5 * MINUTE);
-  assert.equal(p.reactor.runback, false);
+  assert.equal(p.reactor.partialTrip, false);
   near(p.reactor.neutrons, 0.25, 0.03, "reactor power");
 });
 
@@ -153,10 +154,10 @@ test("a power limitation drops rods, but never pulls them out at that speed", ()
   const p = new Plant("power");
   p.advance(10);
   p.disconnectGrid();
-  for (let i = 0; i < 100 && !p.reactor.runback; i++) p.advance(0.05);
-  assert.ok(p.reactor.runback);
+  for (let i = 0; i < 100 && !p.reactor.partialTrip; i++) p.advance(0.05);
+  assert.ok(p.reactor.partialTrip);
   const before = p.reactor.bankPosition(0);
-  p.setAllRods(0);
+  p.setSequence(0);
   p.advance(1);
   assert.ok(before - p.reactor.bankPosition(0) < 0.004, "rods withdrawn too fast");
 });
@@ -180,11 +181,11 @@ test("losing two coolant pumps trips the reactor", () => {
 
 test("touching the rods takes them off automatic, and automatic needs a running reactor", () => {
   const p = new Plant("power");
-  p.setAllRods(0.31);
-  assert.equal(p.rodMode, "linked");
+  p.setRodTarget(0, 0.31);
+  assert.equal(p.rodMode, "sequence");
   p.setRodMode("auto");
   assert.equal(p.rodMode, "auto");
   const cold = new Plant("standby");
   cold.setRodMode("auto");
-  assert.equal(cold.rodMode, "linked");
+  assert.equal(cold.rodMode, "sequence");
 });

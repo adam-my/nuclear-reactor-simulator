@@ -36,24 +36,24 @@ export default function SwitchPanel({ plant, act }: Props) {
     ],
     [
       ...sgs.map((sg, i) => ({ name: `FWV-${i + 1}`, valve: sg.feedValve, help: `Lets feedwater into SG-${i + 1}. Holds 50% by itself while open.` })),
-      { name: "AFP", pump: plant.auxFeedPump, help: "Enough to remove decay heat, also runs on the diesel." },
+      { name: "EFWP", pump: plant.emergencyFeedPump, help: "Enough to remove decay heat, also runs on the diesel." },
     ],
     [
-      ...sgs.map((sg, i) => ({ name: `MSV-${i + 1}`, valve: sg.steamValve, help: `Lets steam out of SG-${i + 1}.` })),
+      ...sgs.map((sg, i) => ({ name: `MSIV-${i + 1}`, valve: sg.steamValve, help: `Lets steam out of SG-${i + 1}.` })),
       {
-        name: "SRV", title: "Hold steam relief valve open", valve: plant.reliefValve, venting: sgs.some((sg) => sg.reliefFlow > 1),
+        name: "MSRT", title: "Hold the main steam relief train open", valve: plant.reliefValve, venting: sgs.some((sg) => sg.reliefFlow > 1),
         help: "Vents steam outside: cools the plant without any power, but uses up steam generator water. While off, it still opens by itself when the steam gets too hot.",
       },
     ],
     [
-      ...feedPumps.map((pump, i) => ({ name: `FWP-${i + 1}`, pump, help: "Returns condensed water to the steam generators. Covers 60% of full power." })),
+      ...feedPumps.map((pump, i) => ({ name: `MFWP-${i + 1}`, pump, help: "Returns condensed water to the steam generators. Covers 60% of full power." })),
       ...cooling.pumps.map((pump, i) => ({ name: `CWP-${i + 1}`, pump, help: "Moves cooling water between condenser and cooling tower." })),
-      { name: "EDG", pump: plant.diesel, help: "Powers ACP and AFP when the grid is lost. Has no effect while the grid is available." },
+      { name: "EDG", pump: plant.diesel, help: "Powers ACP and EFWP when the grid is lost. Has no effect while the grid is available." },
     ],
   ];
 
   return (
-    <div className="inset-panel p-4 ml-4 flex gap-2 flex-1 justify-between">
+    <div className="inset-panel p-4 ml-2 flex gap-2 flex-1 justify-between">
       {columns.map((items, c) => (
         <div key={c} className="flex flex-col">
           {items.map((item, i) => {

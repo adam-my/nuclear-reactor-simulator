@@ -1,5 +1,5 @@
 import Terms from "@/components/term";
-import { startupSteps } from "@/simulation/guide";
+import { guide } from "@/simulation/guide";
 import { Plant } from "@/simulation/plant";
 import { useState } from "react";
 
@@ -7,18 +7,19 @@ const ABBREVIATIONS = [
   "RCP: reactor coolant pump",
   "FWV: feedwater valve",
   "ACP: auxiliary coolant pump",
-  "AFP: auxiliary feed pump",
-  "MSV: main steam valve",
-  "TBV: turbine bypass valve (automatic)",
-  "FWP: feedwater pump",
+  "MFWP: main feedwater pump",
+  "MSIV: main steam isolation valve",
+  "EFWP: emergency feedwater pump",
+  "MSB: main steam bypass (automatic)",
   "CWP: circulating water pump",
-  "SRV: steam relief valve",
-  "EDG: diesel generator (powers ACP, AFP)",
-  "PZR: pressurizer (automatic)",
+  "MSRT: main steam relief train",
+  "EDG: diesel generator (powers ACP, EFWP)",
+  "P1 to P5: control rod banks",
+  "AO: axial offset, top against bottom",
 ];
 
 export default function Guide({ plant }: { plant: Plant }) {
-  const steps = startupSteps(plant);
+  const { title, steps } = guide(plant);
   const open = steps.findIndex((s) => !s.done);
   const [picked, setPicked] = useState<number | null>(null);
   const current = picked ?? (open < 0 ? steps.length - 1 : open);
@@ -27,7 +28,7 @@ export default function Guide({ plant }: { plant: Plant }) {
   return (
     <div className="scrn h-full flex text-white">
       <div className="w-72 p-3 flex flex-col gap-1 border-r border-dotted border-[#888]">
-        <p className="mb-1">Startup checklist</p>
+        <p className="mb-1">{title}</p>
         {steps.map((s, i) => (
           <button
             key={s.title}

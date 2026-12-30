@@ -32,11 +32,11 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
     <div className="flex mt-4 gap-2">
       <div className="inset-panel !p-2 flex-1 flex flex-col gap-1">
         <div className="flex items-center justify-between">
-          <p data-tip="Electric power the turbine should make, in % of the rated output. The steam valves open or close at the chosen rate until it is reached.">
+          <p className="whitespace-nowrap" data-tip="Electric power the turbine should make, in % of the rated output. The steam valves open or close at the chosen rate until it is reached.">
             Turbine load {turbine.breaker ? `(now ${Math.round(turbine.setpoint * 100)}%)` : ""}
           </p>
           <div className="flex gap-1 items-center text-sm" data-tip="How much the load may change per minute. The EPR is designed for 5% per minute above half load, 2.5% below, and steps of 10%.">
-            <span>Per min</span>
+            <span className="whitespace-nowrap">Rate</span>
             {RAMPS.map((r) => (
               <button key={r.label} className={`btn narrow !px-1.5 !py-0 ${turbine.ramp === r.ramp ? "selected" : ""}`} onClick={() => act((p) => { p.turbine.ramp = r.ramp; })}>
                 {r.label}
@@ -45,14 +45,6 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            className="btn narrow whitespace-nowrap text-darkred"
-            data-tip="Shut the turbine off and disconnect the generator"
-            disabled={turbine.tripped}
-            onClick={() => act((p) => p.tripTurbine())}
-          >
-            Trip
-          </button>
           <button
             className={`btn narrow whitespace-nowrap ${plant.remoteDispatch ? "selected" : ""}`}
             data-tip="Let the grid operator set the load, so that output follows demand. Moving the slider takes it back."
@@ -73,8 +65,8 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         </div>
       </div>
       <div className="inset-panel !p-2 flex flex-col gap-1">
-        <p>Grid connection</p>
-        <div className="flex gap-1">
+        <p>Main breaker</p>
+        <div className="flex gap-1 items-center">
           <button
             className="btn narrow"
             data-tip={`Connect the generator to the grid. Needs ${SYNC_RPM} rpm and matching phase, see the Grid tab.`}
@@ -83,18 +75,11 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
           >
             Sync
           </button>
-          <button
-            className="btn narrow text-darkred"
-            data-tip="Disconnect the generator from the grid. It then only powers the plant itself (house load). With automatic rods the reactor survives this at any power."
-            disabled={!turbine.breaker}
-            onClick={() => act((p) => p.disconnectGrid())}
-          >
-            Drop
-          </button>
+          <span className="text-sm w-11 text-center">{turbine.breaker ? "Closed" : "Open"}</span>
         </div>
       </div>
       <div className="inset-panel !p-2 flex flex-col gap-1">
-        <p className="flex justify-between" data-tip="Boron in the primary water absorbs neutrons evenly across the core. Use it for slow changes such as xenon, and the rods for quick ones.">
+        <p className="flex justify-between" data-tip="Reactor boron and water makeup system (RBWMS). Boron in the primary water absorbs neutrons evenly across the core. Use it for slow changes such as xenon, and the rods for quick ones.">
           <span>Boron{plant.boronMode === "auto" && plant.boronAction !== "hold" ? ` (${plant.boronAction})` : ""}</span><span>{Math.round(plant.reactor.boron)} ppm</span>
         </p>
         <div className="flex gap-1">
@@ -106,7 +91,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         </div>
       </div>
       <div className="inset-panel !p-2 w-40 flex flex-col justify-between text-sm">
-        <div data-tip="SCRAM automatically when a safety limit is crossed. Turn it off at your own risk.">
+        <div data-tip="Trip the reactor automatically when a safety limit is crossed. Turn it off at your own risk.">
           <Checkbox label="Auto protection" checked={plant.autoProtection} onChange={(on) => act((p) => { p.autoProtection = on; })} />
         </div>
         <div data-tip="Equipment breaks and the weather changes while you are on the grid.">

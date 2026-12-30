@@ -7,6 +7,7 @@ import RangePicker from "../range-picker";
 const ORANGE = "#d95926";
 const GREEN = "#199e70";
 const BLUE = "#3987e5";
+const PURPLE = "#9085e9";
 
 type Props = { plant: Plant; range: number; setRange: (range: number) => void };
 
@@ -35,9 +36,9 @@ export default function Trends({ plant, range, setRange }: Props) {
           ]}
         />
         <Chart
-          {...shared} title="Neutron absorbers" unit="pcm" min={-8000} max={0}
+          {...shared} title="Neutron absorbers" unit="pcm" min={-6000} max={0}
           series={[
-            { label: "Xenon", color: ORANGE, values: h.map((s) => s.xenon) },
+            { label: "Xenon", color: PURPLE, values: h.map((s) => s.xenon) },
             { label: "Rods", color: BLUE, values: h.map((s) => s.rods) },
           ]}
         />

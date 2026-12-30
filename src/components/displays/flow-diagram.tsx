@@ -1,3 +1,4 @@
+import { SLICES } from "@/simulation/axial";
 import { Plant } from "@/simulation/plant";
 import { fullName } from "@/simulation/glossary";
 import { FUEL_DAMAGE_TEMP } from "@/simulation/reactor";
@@ -32,8 +33,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
   const turbineSteam = { color: FLUIDS.steam.color, travel: travel.turbine, flow: turbine.steamFlow / TOTAL_STEAM };
   const dump = { color: FLUIDS.steam.color, travel: travel.dump, flow: dumpFlow };
   const coolingWater = { color: FLUIDS.cooling.color, travel: travel.cooling, flow: cooling.flow };
-  const feedSpeed = Math.max(...plant.feedPumps.map((p) => p.speed), plant.auxFeedPump.speed);
-  const glow = clamp((reactor.fuelTemp - 500) / (FUEL_DAMAGE_TEMP - 500));
+  const feedSpeed = Math.max(...plant.feedPumps.map((p) => p.speed), plant.emergencyFeedPump.speed);
 
   return (
     <div className="scrn h-full flex">
@@ -66,7 +66,7 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
               <Pipe d={`M280,${y - 14} H338`} color={FLUIDS.steam.color} travel={travel.steam[i]} flow={sg.steamFlow / NOMINAL_STEAM} />
               <Pipe d={`M362,${y + 14} H280`} color={FLUIDS.feed.color} travel={travel.feed[i]} flow={sg.feedFlow / NOMINAL_STEAM} />
               <g data-tip={fullName(`RCP-${i + 1}`)}><PumpSymbol x={192} y={y + 14} speed={sg.pump.speed} /></g>
-              <g data-tip={fullName(`MSV-${i + 1}`)}><ValveSymbol x={308} y={y - 14} position={sg.steamValve.position} /></g>
+              <g data-tip={fullName(`MSIV-${i + 1}`)}><ValveSymbol x={308} y={y - 14} position={sg.steamValve.position} /></g>
               <g data-tip={fullName(`FWV-${i + 1}`)}><ValveSymbol x={308} y={y + 14} position={sg.feedValve.position} /></g>
               <rect x={220} y={y - 28} width={60} height={56} fill="#000" stroke="#fff" strokeWidth={2} />
               <rect x={222} y={y + 26 - 52 * sg.level} width={56} height={52 * sg.level} fill={sg.level < LOW_LEVEL ? "#a00000" : "#0b4d37"} />
@@ -79,9 +79,13 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
 
         {/* Reactor vessel with fuel and rods */}
         <rect x={24} y={76} width={76} height={160} rx={24} fill="#000" stroke="#fff" strokeWidth={2} />
-        <rect x={36} y={130} width={52} height={70} fill={`rgb(${Math.round(60 + 195 * glow)},${Math.round(150 * glow * glow)},0)`} stroke="#888" />
+        {Array.from(reactor.fuelProfile, (temp, i) => {
+          const glow = clamp((temp - 500) / (FUEL_DAMAGE_TEMP - 500));
+          return <rect key={i} x={36} y={130 + 3.5 * (SLICES - 1 - i)} width={52} height={3.6} fill={`rgb(${Math.round(60 + 195 * glow)},${Math.round(150 * glow * glow)},0)`} />;
+        })}
+        <rect x={36} y={130} width={52} height={70} fill="none" stroke="#888" />
         {reactor.rods.map((_, b) => (
-          <rect key={b} x={41 + b * 12} y={62} width={5} height={68 + 68 * reactor.bankPosition(b)} fill="#000" stroke="#fff" />
+          <rect key={b} x={38 + b * 8.6} y={62} width={5} height={68 + 68 * reactor.bankPosition(b)} fill="#000" stroke="#fff" />
         ))}
         <Label x={62} y={52} anchor="middle">Reactor</Label>
         <Label x={62} y={254} anchor="middle">{Math.round(reactor.thermalPower)} MWth</Label>
@@ -104,11 +108,11 @@ export default function FlowDiagram({ plant }: { plant: Plant }) {
         <rect x={430} y={190} width={80} height={50} fill="#000" stroke="#fff" strokeWidth={2} />
         <Label x={470} y={212} anchor="middle">Condenser</Label>
         <Label x={470} y={230} anchor="middle">{Math.round(cooling.condenserTemp)} K</Label>
-        <g data-tip={fullName("TBV")}>
+        <g data-tip={fullName("MSB")}>
           <ValveSymbol x={410} y={206} position={dumpFlow > 0.005 ? 1 : 0} />
-          <Label x={396} y={150}>TBV</Label>
+          <Label x={396} y={150}>MSB</Label>
         </g>
-        <g data-tip="Feedwater pumps FWP-1, FWP-2 and AFP"><PumpSymbol x={420} y={290} speed={feedSpeed} /></g>
+        <g data-tip="Feedwater pumps MFWP-1, MFWP-2 and EFWP"><PumpSymbol x={420} y={290} speed={feedSpeed} /></g>
         <Label x={480} y={294}>Feed pumps</Label>
         <g data-tip="Circulating water pumps CWP-1 and CWP-2"><PumpSymbol x={566} y={228} speed={cooling.flow} /></g>
         <image href="tower.png" x={614} y={150} width={96} height={96} style={{ imageRendering: "pixelated" }} />

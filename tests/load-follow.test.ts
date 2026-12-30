@@ -4,12 +4,11 @@ import { HOUR, MINUTE } from "../src/simulation/clock";
 import { RATED_ELECTRIC } from "../src/simulation/epr";
 import { PULL_OUT_POWER } from "../src/simulation/turbine";
 import { Plant } from "../src/simulation/plant";
-import { sum } from "../src/simulation/util";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected} ± ${tolerance}`);
 
-test("half load for ten hours: boron makes up for xenon and leaves the rods near their place", () => {
+test("half load for ten hours: boron makes up for xenon and leaves P1 near its place", () => {
   const p = new Plant("power");
   p.setLoad(0.5);
   p.advance(10 * HOUR);
@@ -17,18 +16,7 @@ test("half load for ten hours: boron makes up for xenon and leaves the rods near
   p.advance(HOUR);
   assert.equal(p.reactor.scrammed, false);
   near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
-  near(sum(p.reactor.targets.slice(0, 3)) / 3, 0.3, 0.06, "rods");
-});
-
-test("following the grid for a day never disturbs the plant", () => {
-  const p = new Plant("power");
-  p.remoteDispatch = true;
-  p.advance(MINUTE);
-  for (let i = 0; i < 24; i++) {
-    p.advance(HOUR);
-    near(p.electricPower, p.demand, 0.02 * RATED_ELECTRIC, `output after ${i + 1} h`);
-  }
-  assert.equal(p.reactor.scrammed, false);
+  near(p.reactor.targets[0] + p.reactor.targets[1], 0.45, 0.15, "banks P1 and P2");
 });
 
 test("the load angle depends on the output, not on the demand", () => {

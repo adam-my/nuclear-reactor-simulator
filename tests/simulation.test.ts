@@ -4,6 +4,7 @@ import { CORE_INLET, CORE_OUTLET, NO_LOAD_TEMP, PRIMARY_PRESSURE, RATED_ELECTRIC
 import { startupSteps } from "../src/simulation/guide";
 import { Plant } from "../src/simulation/plant";
 import { loopMass } from "../src/simulation/pressurizer";
+import { STARTUP_BORON } from "../src/simulation/reactor";
 import { saturationPressure, saturationTemp } from "../src/simulation/steam-tables";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
@@ -42,7 +43,7 @@ test("full power is a steady state at the design values", () => {
 test("primary water is conserved", () => {
   const p = new Plant("power");
   p.autoProtection = false;
-  p.setRodMode("linked"); // automatic rods would cut the power
+  p.setRodMode("bank"); // automatic rods would cut the power
   for (const sg of p.sgs) sg.feedValve.open = false;
   let balance = p.pressurizer.totalMass;
   for (let i = 0; i < 6000; i++) {
@@ -60,7 +61,7 @@ test("primary water is conserved", () => {
   near(p.pressurizer.totalMass, balance, 200, "total primary mass");
 });
 
-test("SCRAM: pressure dips as the water shrinks, then the heaters restore it", () => {
+test("reactor trip: pressure dips as the water shrinks, then the heaters restore it", () => {
   const p = new Plant("power");
   p.scram();
   let lowest = Infinity;
@@ -85,10 +86,11 @@ test("steam generators last longer than 30 minutes without any feedwater", () =>
 test("a core that loses its water melts, and only after it is uncovered", () => {
   const p = new Plant("power");
   p.autoProtection = false;
-  p.setRodMode("linked"); // automatic rods would cut the power
+  p.setRodMode("bank"); // automatic rods would cut the power
   for (const sg of p.sgs) sg.feedValve.open = false;
   while (p.reactor.integrity === 1 && p.time < 4000) p.advance(5);
-  assert.ok(p.coreUncovered > 0.9, `uncovered ${p.coreUncovered}`);
+  // The top of the core dries out first and is the first to be damaged.
+  assert.ok(p.coreUncovered > 0.5 && p.reactor.integrityProfile[0] === 1, `uncovered ${p.coreUncovered}`);
   // High pressure needs steam: over 200 m3 of empty loops at 110 kg/m3 or more.
   assert.ok(p.pressurizer.pressure > 170 && p.pressurizer.steam > 22_000, `${p.pressurizer.steam} kg of steam`);
   p.advance(2000);
@@ -111,7 +113,7 @@ test("boron dilution follows the exponential law of a mixed tank", () => {
   p.boronMode = "dilute";
   const mass = loopMass(p.hotLeg, p.coldLeg);
   p.advance(3600);
-  near(p.reactor.boron, 1000 * Math.exp((-10 * 3600) / mass), 2, "boron");
+  near(p.reactor.boron, STARTUP_BORON * Math.exp((-10 * 3600) / mass), 0.002 * STARTUP_BORON, "boron");
 });
 
 test("the startup guide leads to the grid", () => {
@@ -120,9 +122,9 @@ test("the startup guide leads to the grid", () => {
     for (let i = 0; i < 20000 && !done(); i++) p.advance(dt);
     assert.ok(done(), `${what} (${tripped(p) ?? "no trip"})`);
   };
-  p.setAllRods(0.62);
+  p.setRodTarget(2, 0.5);
   wait(() => startupSteps(p)[1].done, 1, "critical");
-  p.setAllRods(0.6);
+  p.setRodTarget(2, 0.3);
   wait(() => startupSteps(p)[2].done, 1, "15% power");
   p.setRodMode("auto");
   p.setLoad(0.3);

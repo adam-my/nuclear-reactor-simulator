@@ -2,6 +2,7 @@
 
 import Terms from "@/components/term";
 import CoreMap from "@/components/core-map";
+import Core from "@/components/displays/core";
 import FlowDiagram from "@/components/displays/flow-diagram";
 import Grid from "@/components/displays/grid";
 import Guide from "@/components/displays/guide";
@@ -19,7 +20,7 @@ import TurbinePanel from "@/components/turbine-panel";
 import { formatClock, formatTime } from "@/simulation/clock";
 import { SCENARIOS } from "@/simulation/plant";
 import { RATED_THERMAL } from "@/simulation/epr";
-import { ROD_GROUPS } from "@/simulation/reactor";
+import { ROD_BANKS } from "@/simulation/reactor";
 import { useSimulation } from "@/simulation/use-simulation";
 import { useState } from "react";
 
@@ -27,6 +28,7 @@ const DISPLAYS = [
   { label: "Guide", component: Guide },
   { label: "Overview", component: Overview },
   { label: "Flow", component: FlowDiagram },
+  { label: "Core", component: Core },
   { label: "Primary", component: Primary },
   { label: "Trends", component: Trends },
   { label: "Reactivity", component: ReactivityBalance },
@@ -104,7 +106,7 @@ export default function Home() {
           </div>
           <div className="flex mt-4 w-full gap-2">
             {DISPLAYS.map((d, i) => (
-              <button key={d.label} className={`btn w-32 flex-1 ${i === display ? "selected" : ""}`} onClick={() => setDisplay(i)}>
+              <button key={d.label} className={`btn w-24 !px-1 flex-1 ${i === display ? "selected" : ""}`} onClick={() => setDisplay(i)}>
                 {d.label}
               </button>
             ))}
@@ -114,10 +116,10 @@ export default function Home() {
 
         <div className="flex flex-col">
           <div className="scrn p-4 flex justify-evenly mb-4">
-            {ROD_GROUPS.map((label, bank) => (
+            {ROD_BANKS.map(({ name }, bank) => (
               <RodIndicator
-                key={label}
-                label={label}
+                key={name}
+                label={name}
                 targetValue={Math.round(reactor.targets[bank] * 20)}
                 currentValues={reactor.rods[bank].map((p) => Math.round(p * 20))}
               />
@@ -132,7 +134,7 @@ export default function Home() {
           <div className="bg-[#777777] border-2 border-[outset] border-black p-6 w-[480px] text-center">
             <p className="scrn text-red text-3xl p-4">CORE MELTDOWN</p>
             <p className="mt-4">
-              The fuel reached {Math.round(reactor.fuelTemp)} K at {formatClock(plant.time)}.
+              The fuel reached {Math.round(reactor.peakFuelTemp)} K at {formatClock(plant.time)}.
               Even a shut down core makes decay heat. If nothing carries it away, it melts.
             </p>
             <div className="flex gap-2 mt-4">

@@ -72,9 +72,9 @@ export default function Slider({
   };
 
   return (
-    <div className={horizontal ? "flex-1" : "flex flex-col items-center m-2"}>
+    <div className={horizontal ? "flex-1" : "flex flex-col items-center mx-0.5 my-2"}>
       {label && (
-        <div className="text-center mb-1 w-16 whitespace-nowrap">
+        <div className="text-center mb-1 w-13 whitespace-nowrap text-sm">
           {label}
         </div>
       )}

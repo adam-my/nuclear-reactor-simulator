@@ -1,22 +1,22 @@
+/** Names as in the English version of the EPR documents (UK EPR safety report). */
 const TERMS: Record<string, string> = {
   RCP: "Reactor coolant pump",
   ACP: "Auxiliary coolant pump",
   FWV: "Feedwater valve",
-  AFP: "Auxiliary feed pump",
-  MSV: "Main steam valve",
-  TBV: "Turbine bypass valve",
-  SRV: "Steam relief valve",
+  MFWP: "Main feedwater pump",
+  EFWP: "Emergency feedwater pump",
+  MSIV: "Main steam isolation valve",
+  MSB: "Main steam bypass, straight to the condenser",
+  MSRT: "Main steam relief train, to the outside air",
   PZR: "Pressurizer",
-  FWP: "Feedwater pump",
   CWP: "Circulating water pump",
   EDG: "Emergency diesel generator",
+  RBWMS: "Reactor boron and water makeup system",
   SG: "Steam generator",
-  CR: "Control rod",
-  G: "Control rod group",
-  "CR-G": "Control rod group",
-  "CR-X": "Control rod safety bank (shutdown only)",
+  P: "Control rod bank",
+  N: "Shutdown rod bank",
+  AO: "Axial offset: how much more power the upper half of the core makes than the lower half",
   Tavg: "Mean temperature of the primary coolant",
-  SCRAM: "Emergency shutdown: drop all control rods at once",
   MWth: "Megawatts of heat (thermal)",
   MWe: "Megawatts of electricity",
   Hz: "Hertz: waves per second",
@@ -27,7 +27,7 @@ const TERMS: Record<string, string> = {
 
 /** Matches every glossary term in running text, with its number if it has one. */
 export const TERM_PATTERN =
-  /\b((?:RCP|FWV|MSV|FWP|CWP|SG)(?:-\d)?|CR-G\d|CR-X|G[1-3]|ACP|AFP|TBV|SRV|PZR|EDG|CR|Tavg|SCRAM|MWth|MWe|rpm|Hz|ppm|pcm)\b/;
+  /\b((?:RCP|FWV|MSIV|MFWP|CWP|SG)(?:-\d)?|P[1-5]|ACP|EFWP|MSB|MSRT|PZR|EDG|RBWMS|AO|Tavg|MWth|MWe|rpm|Hz|ppm|pcm)\b/;
 
 /** Full name of an acronym such as "RCP-2", or undefined if it is not one. */
 export function fullName(term: string): string | undefined {

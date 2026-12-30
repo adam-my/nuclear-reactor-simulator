@@ -1,8 +1,7 @@
 "use client";
 
 import { Plant } from "@/simulation/plant";
-import { ROD_GROUPS } from "@/simulation/reactor";
-import { fullName } from "@/simulation/glossary";
+import { QUARTERS, ROD_BANKS, SHUTDOWN_BANK } from "@/simulation/reactor";
 import { clamp } from "@/simulation/util";
 import { useState } from "react";
 import ReactorSlice, { generateSlice, SliceCell } from "./reactor-slice";
@@ -10,7 +9,7 @@ import ReactorSlice, { generateSlice, SliceCell } from "./reactor-slice";
 type Mode = "power" | "temp" | "rods";
 
 const MODES: { id: Mode; label: string; help: string }[] = [
-  { id: "power", label: "Neutron flux", help: "Where fission happens. Inserted rods push the power away from them." },
+  { id: "power", label: "Neutron flux", help: "Where fission happens, seen from above. Inserted rods push the power away from them. For the view from the side, see the Core tab." },
   { id: "temp", label: "Fuel temp", help: "Estimated fuel temperature of each assembly." },
   { id: "rods", label: "Rod map", help: "Which assemblies hold control rods and how deep they are." },
 ];
@@ -18,15 +17,29 @@ const MODES: { id: Mode; label: string; help: string }[] = [
 const RADIUS = Math.sqrt(74); // in assemblies, gives the 241 fuel assemblies of the EPR
 const SLICE = generateSlice(RADIUS);
 
-// Rod sites on every other assembly, arranged in rings of alternating banks.
-const BANK_OF_RING = [3, 0, 1, 2];
-const SITES = SLICE.flat()
-  .filter((c) => c.dx % 2 === 0 && c.dy % 2 === 0)
-  .map((c) => ({
-    ...c,
-    bank: BANK_OF_RING[((Math.abs(c.dx) + Math.abs(c.dy)) / 2) % 4],
-    rod: Math.floor(((Math.atan2(c.dy, c.dx) + Math.PI) / (2 * Math.PI)) * 2.999),
-  }));
+/**
+ * Positions of the rod clusters, by row from the top [UK EPR PCSR 4.3, figure 29]. The report splits the control rods
+ * into nine groups A to I, and this is how its sequence 1 combines them into the banks P1 to P5.
+ */
+const CLUSTERS: Record<number, string> = {
+  17: "J:N", 16: "F:N H:N K:N M:N", 15: "C:N E:A G:C J:F L:D N:G R:N", 14: "D:N F:N M:N P:N",
+  13: "C:G E:H G:E J:I L:B N:H R:A", 12: "B:N D:N H:N K:N P:N S:N", 11: "C:D E:B G:N L:N N:E R:C",
+  10: "B:N F:N H:N K:N M:N S:N", 9: "A:N C:F E:I J:N N:I R:F T:N", 8: "B:N F:N H:N K:N M:N S:N",
+  7: "C:C E:E G:N L:N N:B R:D", 6: "B:N D:N H:N K:N P:N S:N", 5: "C:A E:H G:B J:I L:E N:H R:G",
+  4: "D:N F:N M:N P:N", 3: "C:N E:G G:D J:F L:C N:A R:N", 2: "F:N H:N K:N M:N", 1: "J:N",
+};
+const BANK_OF_GROUP: Record<string, number> = { A: 0, B: 1, C: 2, D: 2, E: 3, F: 3, G: 4, H: 4, I: 4, N: SHUTDOWN_BANK };
+const BANK_OF_ASSEMBLY = new Map(Object.entries(CLUSTERS).flatMap(([row, sites]) => sites.split(" ").map((site) => {
+  const [column, group] = site.split(":");
+  return [`${column}${row}`, BANK_OF_GROUP[group]] as const;
+})));
+
+const SITES = SLICE.flat().filter((c) => BANK_OF_ASSEMBLY.has(c.name)).map((c) => ({
+  ...c,
+  bank: BANK_OF_ASSEMBLY.get(c.name)!,
+  // Quarter of the core, turning clockwise.
+  quarter: Math.floor((Math.atan2(c.dy, c.dx) + Math.PI) / (Math.PI / 2)) % QUARTERS,
+}));
 const SITE_BY_NAME = new Map(SITES.map((s) => [s.name, s]));
 
 const NEIGHBOURS = new Map(SLICE.flat().map((cell) => [
@@ -53,9 +66,10 @@ export default function CoreMap({ plant }: { plant: Plant }) {
   const shape = new Map<string, number>();
   let total = 0;
   for (const cell of SLICE.flat()) {
-    let flux = Math.cos((Math.hypot(cell.dx, cell.dy) / (RADIUS + 2)) * (Math.PI / 2));
+    // Fresh fuel is spread so that the power is flatter than in a core of uniform fuel (square root of a cosine).
+    let flux = Math.sqrt(Math.cos((Math.hypot(cell.dx, cell.dy) / (RADIUS + 1)) * (Math.PI / 2)));
     for (const { site, weight } of NEIGHBOURS.get(cell.name)!) {
-      flux *= 1 - 0.4 * weight * reactor.rods[site.bank][site.rod];
+      flux *= 1 - 0.4 * weight * reactor.rods[site.bank][site.quarter];
     }
     shape.set(cell.name, flux);
     total += flux;
@@ -67,22 +81,22 @@ export default function CoreMap({ plant }: { plant: Plant }) {
     const power = relative * reactor.neutrons;
     const temp = plant.coolantTemp + relative * (reactor.fuelTemp - plant.coolantTemp);
     const site = SITE_BY_NAME.get(name);
-    const insertion = site ? reactor.rods[site.bank][site.rod] : 0;
+    const insertion = site ? reactor.rods[site.bank][site.quarter] : 0;
     const title = `${name}: ${(power * 100).toPrecision(2)}% power, ${Math.round(temp)} K`
-      + (site ? `\n${fullName(ROD_GROUPS[site.bank])}: ${Math.round(insertion * 100)}% inserted` : "");
+      + (site ? `\n${site.bank === SHUTDOWN_BANK ? "Shutdown" : "Control"} bank ${ROD_BANKS[site.bank].name}: ${Math.round(insertion * 100)}% inserted` : "");
 
     if (mode === "rods") {
       if (!site) return { id: name, name, title };
       return {
         id: name,
-        name: ROD_GROUPS[site.bank].slice(3),
+        name: ROD_BANKS[site.bank].name,
         title,
         bold: true,
         ink: "#fff",
         fill: `rgba(57,135,229,${insertion.toFixed(2)})`,
       };
     }
-    return { id: name, name, title, bold: !!site, ...heat(mode === "power" ? power / 1.9 : (temp - 500) / 1300) };
+    return { id: name, name, title, bold: !!site, ...heat(mode === "power" ? power / 1.5 : (temp - 500) / 1300) };
   }));
 
   return (
@@ -99,7 +113,7 @@ export default function CoreMap({ plant }: { plant: Plant }) {
                 className="w-40 h-2 border border-[#888]"
                 style={{ background: `linear-gradient(to right, ${HEAT.map((c) => `rgb(${c.join(",")})`).join(",")})` }}
               />
-              {mode === "power" ? "190%" : "1800 K"}
+              {mode === "power" ? "150%" : "1800 K"}
             </>
           )}
         </div>
