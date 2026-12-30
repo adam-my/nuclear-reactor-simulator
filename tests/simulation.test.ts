@@ -4,7 +4,6 @@ import { CORE_INLET, CORE_OUTLET, NO_LOAD_TEMP, PRIMARY_PRESSURE, RATED_ELECTRIC
 import { startupSteps } from "../src/simulation/guide";
 import { Plant } from "../src/simulation/plant";
 import { loopMass } from "../src/simulation/pressurizer";
-import { STARTUP_BORON } from "../src/simulation/reactor";
 import { saturationPressure, saturationTemp } from "../src/simulation/steam-tables";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
@@ -113,7 +112,7 @@ test("boron dilution follows the exponential law of a mixed tank", () => {
   p.boronMode = "dilute";
   const mass = loopMass(p.hotLeg, p.coldLeg);
   p.advance(3600);
-  near(p.reactor.boron, STARTUP_BORON * Math.exp((-10 * 3600) / mass), 0.002 * STARTUP_BORON, "boron");
+  near(p.reactor.boron, p.rodSet.startupBoron * Math.exp((-10 * 3600) / mass), 0.002 * p.rodSet.startupBoron, "boron");
 });
 
 test("the startup guide leads to the grid", () => {

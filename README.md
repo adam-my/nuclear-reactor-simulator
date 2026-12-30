@@ -41,7 +41,7 @@ A modern plant does not run flat out all the time. With the rods on **Auto**, pi
 
 ### Lose the grid at full power
 
-Press **OPEN BREAKER** at full power. The turbine valves slam shut, two banks of control rods drop into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. The **Grid** tab shows the frequency of the European grid dip by a tenth of a hertz. Wait for the waves to line up, press **Sync**, and go back to full power.
+Press **OPEN BREAKER** at full power. The turbine valves slam shut, a bank of control rods drops into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. The **Grid** tab shows the frequency of the European grid dip by a tenth of a hertz. Wait for the waves to line up, press **Sync**, and go back to full power.
 
 ![House load after losing the grid at full power](screenshots/house-load.png)
 
@@ -53,13 +53,15 @@ The grid frequency shows from second to second whether Europe makes as much powe
 
 ### Tame the xenon swing
 
-In a core more than four metres high, power can swing slowly between the top and the bottom. Where there is little xenon, power goes up, and hours later that same power has made new xenon and drives it away again. In the **Xenon swing** scenario a clumsy load change has set this off. Open the **Core** tab and keep the dot inside the green band by moving bank **P3** a few percent at a time. Do nothing, and the fuel reaches its operating limit within hours. The tab counts the time you spend outside the band. **AO control: Auto** shows how the plant does it.
+In a core more than four metres high, power can swing slowly between the top and the bottom. Where there is little xenon, power goes up, and hours later that same power has made new xenon and drives it away again. In the **Xenon swing** scenario a clumsy load change has set this off. Open the **Core** tab and keep the dot inside the green band by moving bank **P3** a few percent at a time. Do nothing, and within hours the hottest fuel comes close to its operating limit of 470 W/cm. The tab counts the time you spend outside the band. **AO control: Auto** shows how the plant does it.
 
 ![The Core tab during a xenon swing: too much power at the top](screenshots/axial.png)
 
 ### Shape the core
 
 Switch the rods to **Bank** and move each bank on its own. The core map shows the neutron flux, fuel temperature or the 89 rod clusters at their real EPR positions, and the **Reactivity** tab shows what is pushing the chain reaction up or down.
+
+Banks P1 and P2 are grey: some of their rods are plain steel, so they dent the power less but have to travel further. Flamanville 3 has 8 such clusters, the UK EPR none. Pick **All black** in the **Instructor** tab and compare the hottest spot in the **Core** tab.
 
 ![Rod banks at different depths, with the reactivity balance](screenshots/rod-control.png)
 
@@ -111,7 +113,7 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 
 ## What is simulated
 
-- **Reactor:** delayed neutrons, five control rod banks and a shutdown bank, fuel and coolant temperature feedback, xenon and decay heat
+- **Reactor:** delayed neutrons, five control rod banks (two of them grey) and a shutdown bank, fuel and coolant temperature feedback, xenon and decay heat
 - **Power over the height of the core:** 20 slices with their own temperature, xenon and rods, so that power can swing between top and bottom
 - **Four coolant loops**, each with its own pump and steam generator
 - **Pressurizer:** primary pressure and level, with heaters, spray and safety valves

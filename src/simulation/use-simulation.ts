@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Plant, ScenarioId } from "./plant";
+import type { RodSet } from "./reactor";
 
 const TICK = 100; // ms
 
 export type Act = (command: (plant: Plant) => void) => void;
+/** Starts a scenario over. Keeps the present control rods unless others are given. */
+export type Start = (scenario: ScenarioId, rodSet?: RodSet) => void;
 
 function beep(context: AudioContext, frequency: number) {
   const osc = context.createOscillator();
@@ -65,9 +68,9 @@ export function useSimulation() {
     refresh();
   }, [plant]);
 
-  const start = useCallback((scenario: ScenarioId) => {
+  const start = useCallback<Start>((scenario, rodSet) => {
     setPlant((old) => {
-      const next = new Plant(scenario);
+      const next = new Plant(scenario, rodSet ?? old.rodSet);
       next.autoProtection = old.autoProtection;
       next.randomEvents = old.randomEvents;
       return next;

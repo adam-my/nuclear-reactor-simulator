@@ -46,7 +46,7 @@ export default function RodPanel({ plant, act }: Props) {
               const { name, clusters } = ROD_BANKS[bank];
               const mine = auto && !plant.offsetControl && (HEAVY_BANKS as readonly number[]).includes(bank);
               return (
-                <div key={bank} data-tip={`Bank ${name}: ${clusters} rod clusters`}>
+                <div key={bank} data-tip={`Bank ${name}: ${clusters} ${plant.rodSet.isGrey(bank) ? "grey rod clusters. Some of their rods are plain steel, so they absorb about half as much as black ones and dent the power less." : "black rod clusters"}`}>
                   <Slider
                     label={<span className={mine ? "font-bold" : ""}>{name}: {insertion}</span>}
                     ariaLabel={`Bank ${name}`}

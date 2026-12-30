@@ -3,7 +3,7 @@ import { CORE_HEIGHT, SLICES } from "@/simulation/axial";
 import { OFFSET_BAND } from "@/simulation/control";
 import { RANGES } from "@/simulation/history";
 import { OFFSET_MATTERS_ABOVE, PEAK_POWER_LIMIT, PEAK_POWER_TRIP, Plant } from "@/simulation/plant";
-import { CONTROL_BANKS, HOT_ROD_POWER, REFERENCE, REFERENCE_OFFSET, ROD_BANKS } from "@/simulation/reactor";
+import { CONTROL_BANKS, HOT_ROD_POWER, ROD_BANKS } from "@/simulation/reactor";
 import { clamp } from "@/simulation/util";
 import Chart from "../chart";
 import RangePicker from "../range-picker";
@@ -51,7 +51,8 @@ function Profile({ x, width, title, max, ticks, color, values, reference, limits
 function CoreHeight({ plant }: { plant: Plant }) {
   const { reactor } = plant;
   const power = Array.from(reactor.shape.power, (p) => HOT_ROD_POWER * reactor.neutrons * p);
-  const normal = Array.from(REFERENCE.power, (p) => HOT_ROD_POWER * reactor.neutrons * p);
+  const { rodSet } = plant;
+  const normal = Array.from(rodSet.reference.power, (p) => HOT_ROD_POWER * reactor.neutrons * p);
   const xenon = Array.from(reactor.xenonProfile, (v) => 100 * v);
   const height = (i: number) => `${(((i + 0.5) / SLICES) * METRES).toFixed(1)} m above the bottom`;
   return (
@@ -60,9 +61,9 @@ function CoreHeight({ plant }: { plant: Plant }) {
         <text key={m} x={22} y={TOP + TALL * (1 - m / METRES) + 4} fill="#aaa" fontSize={11} textAnchor="end">{m} m</text>
       ))}
       {CONTROL_BANKS.map((b) => (
-        <g key={b} data-tip={`Bank ${ROD_BANKS[b].name}: ${Math.round(100 * reactor.bankPosition(b))}% inserted, takes ${Math.round(reactor.bankWorth(b))} pcm`}>
+        <g key={b} data-tip={`Bank ${ROD_BANKS[b].name}${rodSet.isGrey(b) ? " (grey)" : ""}: ${Math.round(100 * reactor.bankPosition(b))}% inserted, takes ${Math.round(reactor.bankWorth(b))} pcm`}>
           <rect x={30 + b * 13} y={TOP} width={9} height={TALL} fill="#000" stroke="#555" />
-          <rect x={30 + b * 13} y={TOP} width={9} height={TALL * reactor.bankPosition(b)} fill="#fff" />
+          <rect x={30 + b * 13} y={TOP} width={9} height={TALL * reactor.bankPosition(b)} fill={rodSet.isGrey(b) ? GREY : "#fff"} />
           <text x={34.5 + b * 13} y={TOP + TALL + 13} fill="#aaa" fontSize={11} textAnchor="middle">{b + 1}</text>
         </g>
       ))}
@@ -74,12 +75,15 @@ function CoreHeight({ plant }: { plant: Plant }) {
       />
       <Profile
         x={256} width={92} title="Xenon (%)" max={200} ticks={[0, 100, 200]} color={XENON}
-        values={xenon} reference={Array.from(REFERENCE.xenon, (v) => 100 * v)}
+        values={xenon} reference={Array.from(rodSet.reference.xenon, (v) => 100 * v)}
         tip={(i) => `${height(i)}: xenon at ${Math.round(xenon[i])}% of the full power average\nWhere it is above the dashed line, it pushes the power away.`}
       />
     </svg>
   );
 }
+
+/** Colour of grey rods, next to white for black ones: the screen is black. */
+const GREY = "#8a8a8a";
 
 const BOX = { x: 34, y: 22, width: 180, height: 206 };
 const SPAN = 40; // % on both sides of zero
@@ -88,7 +92,8 @@ const SPAN = 40; // % on both sides of zero
 function OperatingDiagram({ plant, range }: { plant: Plant; range: number }) {
   const px = (deltaI: number) => BOX.x + (clamp(deltaI, -SPAN, SPAN) / SPAN + 1) * (BOX.width / 2);
   const py = (power: number) => BOX.y + BOX.height * (1 - clamp(power, 0, 1.1) / 1.1);
-  const edge = (power: number, side: number) => `${px(100 * (REFERENCE_OFFSET * power + side * OFFSET_BAND))},${py(power)}`;
+  const reference = plant.rodSet.reference.offset;
+  const edge = (power: number, side: number) => `${px(100 * (reference * power + side * OFFSET_BAND))},${py(power)}`;
   const low = OFFSET_MATTERS_ABOVE;
   const trail = plant.samples(range).map((s) => `${px(s.offset * s.neutrons).toFixed(1)},${py(s.neutrons).toFixed(1)}`).join(" ");
   const { neutrons, axialOffset } = plant.reactor;
@@ -97,7 +102,7 @@ function OperatingDiagram({ plant, range }: { plant: Plant; range: number }) {
       <text x={BOX.x} y={12} fill="#fff" fontSize={12}>Power (%) over top - bottom (%)</text>
       <rect {...BOX} fill="transparent" data-tip={`Each point of the trail is one moment of the time range on the right.\nLeft: more power at the bottom. Right: more at the top.\nStay in the green band above ${100 * low}% power.`} />
       <polygon points={[edge(low, -1), edge(1.02, -1), edge(1.02, 1), edge(low, 1)].join(" ")} fill="#00ff00" fillOpacity={0.18} stroke="#00ff00" pointerEvents="none" />
-      <line x1={px(100 * REFERENCE_OFFSET * low)} y1={py(low)} x2={px(100 * REFERENCE_OFFSET * 1.02)} y2={py(1.02)} stroke={TARGET} strokeDasharray="4 3" pointerEvents="none" />
+      <line x1={px(100 * reference * low)} y1={py(low)} x2={px(100 * reference * 1.02)} y2={py(1.02)} stroke={TARGET} strokeDasharray="4 3" pointerEvents="none" />
       <line x1={px(0)} x2={px(0)} y1={BOX.y} y2={BOX.y + BOX.height} stroke="#555" />
       {[-40, -20, 0, 20, 40].map((v) => <text key={v} x={px(v)} y={BOX.y + BOX.height + 13} fill="#aaa" fontSize={11} textAnchor="middle">{v}</text>)}
       {[0, 25, 50, 75, 100].map((v) => (
@@ -132,12 +137,13 @@ type Props = { plant: Plant; range: number; setRange: (range: number) => void };
 
 export default function Core({ plant, range, setRange }: Props) {
   const { reactor } = plant;
+  const reference = plant.rodSet.reference.offset;
   const h = plant.samples(range);
   const speed = drift(plant);
   const [text, tone] = advice(plant);
   const peak = reactor.peakLinearPower;
   const stats: [string, string, string][] = [
-    ["Axial offset (AO)", `${signed(100 * reactor.axialOffset)}%`, `Top half minus bottom half, relative to the total. Reference ${signed(100 * REFERENCE_OFFSET)}%: water is colder and denser at the bottom, so there is more power.`],
+    ["Axial offset (AO)", `${signed(100 * reactor.axialOffset)}%`, `Top half minus bottom half, relative to the total. Reference ${signed(100 * reference)}%: water is colder and denser at the bottom, so there is more power.`],
     ["Drift", speed === null ? "-" : `${signed(Math.abs(speed) < 0.05 ? 0 : speed)}%/h`, "How fast the axial offset moved over the last 10 minutes. Plus: the power is moving up."],
     ["Hottest spot", `${Math.round(peak)} W/cm`, `Limit in operation ${PEAK_POWER_LIMIT} W/cm, reactor trip at ${PEAK_POWER_TRIP} W/cm.`],
     ["Outside the band", formatDuration(plant.outOfBand), "Total time since the start of the shift. The less, the better your shift."],
@@ -155,7 +161,7 @@ export default function Core({ plant, range, setRange }: Props) {
             series={[
               { label: "Power", color: POWER, values: h.map((s) => s.offset) },
               { label: "Xenon", color: XENON, values: h.map((s) => s.xenonOffset) },
-              { label: "Reference", color: TARGET, dashed: true, values: h.map(() => 100 * REFERENCE_OFFSET) },
+              { label: "Reference", color: TARGET, dashed: true, values: h.map(() => 100 * reference) },
             ]}
           />
         </div>

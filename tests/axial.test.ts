@@ -5,7 +5,7 @@ import { DAY, HOUR, MINUTE } from "../src/simulation/clock";
 import { sequence, sequenceLength, sequencePosition } from "../src/simulation/control";
 import { CORE_INLET, CORE_OUTLET, MEAN_COOLANT } from "../src/simulation/epr";
 import { PEAK_POWER_LIMIT, Plant } from "../src/simulation/plant";
-import { BANK_WORTH, FULL_POWER_RODS, Reactor, REFERENCE_OFFSET, ROD_BANKS } from "../src/simulation/reactor";
+import { BLACK_RODS, FULL_POWER_RODS, GREY_RODS, Reactor, ROD_BANKS, ROD_SETS } from "../src/simulation/reactor";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected} ± ${tolerance}`);
@@ -41,7 +41,7 @@ test("the axial solver finds the main shape from any start", () => {
 });
 
 test("the power shape at full power lies within the published range of an EPR cycle", () => {
-  const reactor = new Reactor(FULL_POWER_RODS);
+  const reactor = new Reactor(FULL_POWER_RODS, GREY_RODS);
   // PCSR 4.3, figures 19 and 20: from -17% with a peak of 1.40 at the beginning of the first cycle to -3% with 1.33.
   assert.ok(reactor.axialOffset > -0.19 && reactor.axialOffset < -0.03, `axial offset ${reactor.axialOffset}`);
   assert.ok(reactor.shape.peak > 1.25 && reactor.shape.peak < 1.45, `peak ${reactor.shape.peak}`);
@@ -50,12 +50,14 @@ test("the power shape at full power lies within the published range of an EPR cy
 
 test("rod banks: published number and total worth, all of it when fully inserted", () => {
   assert.equal(ROD_BANKS.reduce((n, b) => n + b.clusters, 0), 89);
-  near(BANK_WORTH.reduce((a, b) => a + b, 0), 10930, 1e-6, "total worth");
-  const reactor = new Reactor(FULL_POWER_RODS);
-  reactor.scram();
-  for (let i = 0; i < 200; i++) reactor.step(0.05, RATED);
-  near(reactor.reactivity.rods, -10930, 1e-6, "all rods in");
-  ROD_BANKS.forEach((_, b) => near(reactor.bankWorth(b), BANK_WORTH[b], 1e-6, `bank ${b}`));
+  near(BLACK_RODS.bankWorth.reduce((a, b) => a + b, 0), 10930, 1e-6, "total worth");
+  for (const set of ROD_SETS) {
+    const reactor = new Reactor(FULL_POWER_RODS, set);
+    reactor.scram();
+    for (let i = 0; i < 200; i++) reactor.step(0.05, RATED);
+    near(reactor.reactivity.rods, -set.bankWorth.reduce((a, b) => a + b, 0), 1e-6, "all rods in");
+    ROD_BANKS.forEach((_, b) => near(reactor.bankWorth(b), set.bankWorth[b], 1e-6, `bank ${b}`));
+  }
 });
 
 test("the contributions to the reactivity add up", () => {
@@ -75,7 +77,7 @@ test("banks move in sequence with an overlap of half a core", () => {
 });
 
 test("a xenon oscillation has the period of about 30 hours known from large PWRs, and dies out", () => {
-  const reactor = new Reactor(FULL_POWER_RODS);
+  const reactor = new Reactor(FULL_POWER_RODS, GREY_RODS);
   reactor.tiltXenon(0.05, 0);
   const extremes: { t: number; value: number }[] = [];
   const dt = 0.5; // s. Xenon changes over hours, the fuel within seconds.
@@ -85,7 +87,7 @@ test("a xenon oscillation has the period of about 30 hours known from large PWRs
     reactor.boron += (reactor.reactivity.net + 200 * (reactor.neutrons - 1)) / 6;
     reactor.step(dt, RATED);
     near(reactor.neutrons, 1, 0.01, "power");
-    const now = reactor.axialOffset - REFERENCE_OFFSET;
+    const now = reactor.axialOffset - GREY_RODS.reference.offset;
     if (t > HOUR && (last - before) * (now - last) < 0) extremes.push({ t, value: last });
     [before, last] = [last, now];
   }
@@ -115,7 +117,7 @@ test("too much power in one spot trips the reactor", () => {
 });
 
 test("above the operating limit, rods may not move the wrong way", () => {
-  const reactor = new Reactor(FULL_POWER_RODS);
+  const reactor = new Reactor(FULL_POWER_RODS, GREY_RODS);
   reactor.blocked = "withdrawal";
   reactor.targets[0] = 0;
   reactor.targets[2] = 0.5;

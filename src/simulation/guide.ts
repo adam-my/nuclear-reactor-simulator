@@ -2,7 +2,6 @@ import { HOUR } from "./clock";
 import { OFFSET_BAND } from "./control";
 import { FREQUENCY_RANGE } from "./grid";
 import { COLD_SHUTDOWN, Plant, SPLIT_TIME } from "./plant";
-import { REFERENCE_XENON_OFFSET } from "./reactor";
 import { RHR_PRESSURE, RHR_TEMP } from "./safeguards";
 import { SYNC_RPM } from "./turbine";
 
@@ -81,7 +80,7 @@ function xenonSteps(p: Plant): GuideStep[] {
       title: "Let the swing die out",
       how: "Follow the reference until xenon is back to its normal shape. Small steps, then wait and see.",
       why: "With an even power the xenon evens out too. Tired of it? Switch the axial offset control to Auto and watch how it does the job.",
-      done: calm && p.time > 9 * HOUR && Math.abs(p.reactor.xenonOffset - REFERENCE_XENON_OFFSET) < 0.05,
+      done: calm && p.time > 9 * HOUR && Math.abs(p.reactor.xenonOffset - p.rodSet.reference.xenonOffset) < 0.05,
     },
   ];
 }

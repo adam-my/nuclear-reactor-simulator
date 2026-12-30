@@ -4,14 +4,14 @@ import { DAY, formatClock, formatDuration, HOUR, MINUTE } from "../src/simulatio
 import { NO_LOAD_TEMP, RATED_THERMAL } from "../src/simulation/epr";
 import { RANGES } from "../src/simulation/history";
 import { gridDemand, Plant } from "../src/simulation/plant";
-import { FULL_POWER_RODS, Reactor } from "../src/simulation/reactor";
+import { FULL_POWER_RODS, GREY_RODS, Reactor } from "../src/simulation/reactor";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected} ± ${tolerance}`);
 
 /** A core that was at full power until time 0, without the plant around it so that days take a second. */
 function shutDownCore() {
-  const reactor = new Reactor(FULL_POWER_RODS);
+  const reactor = new Reactor(FULL_POWER_RODS, GREY_RODS);
   reactor.scram();
   let time = 0;
   const runTo = (end: number) => {

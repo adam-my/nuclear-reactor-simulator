@@ -4,6 +4,7 @@ import { HOUR, MINUTE } from "../src/simulation/clock";
 import { temperatureProgram } from "../src/simulation/control";
 import { HOUSE_LOAD, MEAN_COOLANT, NO_LOAD_TEMP, RATED_ELECTRIC, STEAM_PRESSURE } from "../src/simulation/epr";
 import { Plant } from "../src/simulation/plant";
+import { BLACK_RODS, GREY_RODS, ROD_SETS } from "../src/simulation/reactor";
 import { DUMP_PRESSURE, NOMINAL_STEAM, TOTAL_STEAM } from "../src/simulation/steam-generator";
 import { steamFlows } from "../src/simulation/steam-header";
 import { FASTEST_RAMP } from "../src/simulation/turbine";
@@ -47,10 +48,14 @@ test("steam header: rated flow at rated pressure, and no steam from a cold steam
   assert.ok(cold.flows[1] < NOMINAL_STEAM);
 });
 
-// The EPR is designed for 5% per minute above 60% load and 2.5% below. 10% per minute is twice as fast.
-for (const [from, to, perMinute, kelvin] of [[1, 0.6, 0.05, 2], [1, 0.6, 0.1, 3], [0.6, 0.25, 0.025, 2]]) {
-  test(`automatic rods follow ${100 * from}-${100 * to}-${100 * from}% at ${100 * perMinute}% per minute`, () => {
-    const p = new Plant("power");
+// The EPR is designed for 5% per minute above 60% load and 2.5% below. 10% per minute is twice as fast: too fast for the
+// grey rods, which cannot make up for their weakness once the drives run at full speed. The heavy bank P3 has to help.
+for (const [set, from, to, perMinute, kelvin] of [
+  [GREY_RODS, 1, 0.6, 0.05, 2], [GREY_RODS, 0.6, 0.25, 0.025, 2], [GREY_RODS, 1, 0.6, 0.1, 7],
+  [BLACK_RODS, 1, 0.6, 0.05, 2], [BLACK_RODS, 0.6, 0.25, 0.025, 2], [BLACK_RODS, 1, 0.6, 0.1, 3],
+] as const) {
+  test(`${set.name}: automatic rods follow ${100 * from}-${100 * to}-${100 * from}% at ${100 * perMinute}% per minute`, () => {
+    const p = new Plant("power", set);
     if (from < 1) {
       p.setLoad(from);
       p.advance(30 * MINUTE);
@@ -68,49 +73,57 @@ for (const [from, to, perMinute, kelvin] of [[1, 0.6, 0.05, 2], [1, 0.6, 0.1, 3]
   });
 }
 
-test("automatic rods follow a step of 10%", () => {
-  const p = new Plant("power");
-  p.turbine.ramp = FASTEST_RAMP;
-  for (const load of [0.9, 1]) {
-    p.setLoad(load);
-    rodeThrough(p, watch(p, 5 * MINUTE));
-    near(p.electricPower, load * RATED_ELECTRIC, 5, "electric power");
-  }
-});
+for (const set of ROD_SETS) {
+  test(`${set.name}: automatic rods follow a step of 10%`, () => {
+    const p = new Plant("power", set);
+    p.turbine.ramp = FASTEST_RAMP;
+    for (const load of [0.9, 1]) {
+      p.setLoad(load);
+      rodeThrough(p, watch(p, 5 * MINUTE));
+      near(p.electricPower, load * RATED_ELECTRIC, 5, "electric power");
+    }
+  });
+}
 
-test("a step from full to half load drops rods for half load, not for house load", () => {
-  const p = new Plant("power");
-  p.turbine.ramp = FASTEST_RAMP;
-  p.advance(10);
-  p.setLoad(0.5);
-  rodeThrough(p, watch(p, 10 * MINUTE));
-  near(p.electricPower, 0.5 * RATED_ELECTRIC, 5, "electric power");
-});
+for (const set of ROD_SETS) {
+  test(`${set.name}: a step from full to half load drops rods for half load, not for house load`, () => {
+    const p = new Plant("power", set);
+    p.turbine.ramp = FASTEST_RAMP;
+    p.advance(10);
+    p.setLoad(0.5);
+    rodeThrough(p, watch(p, 10 * MINUTE));
+    near(p.electricPower, 0.5 * RATED_ELECTRIC, 5, "electric power");
+  });
+}
 
-test("full load rejection: the plant powers itself and can return to the grid", () => {
-  const p = new Plant("power");
-  p.advance(10);
-  p.disconnectGrid();
-  const seen = watch(p, 10 * MINUTE);
-  rodeThrough(p, seen);
-  assert.equal(p.turbine.tripped, false);
-  assert.ok(seen.rpm < 1650, `${seen.rpm} rpm`);
-  assert.equal(p.electricPower, HOUSE_LOAD);
-  near(p.reactor.neutrons, 0.25, 0.02, "reactor power");
-  for (let i = 0; i < 9000 && !p.turbine.inSync; i++) p.advance(0.1);
-  p.connectGrid();
-  p.setLoad(1);
-  rodeThrough(p, watch(p, 40 * MINUTE));
-  near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
-});
+for (const set of ROD_SETS) {
+  test(`${set.name}: full load rejection: the plant powers itself and can return to the grid`, () => {
+    const p = new Plant("power", set);
+    p.advance(10);
+    p.disconnectGrid();
+    const seen = watch(p, 10 * MINUTE);
+    rodeThrough(p, seen);
+    assert.equal(p.turbine.tripped, false);
+    assert.ok(seen.rpm < 1650, `${seen.rpm} rpm`);
+    assert.equal(p.electricPower, HOUSE_LOAD);
+    near(p.reactor.neutrons, 0.25, 0.02, "reactor power");
+    for (let i = 0; i < 9000 && !p.turbine.inSync; i++) p.advance(0.1);
+    p.connectGrid();
+    p.setLoad(1);
+    rodeThrough(p, watch(p, 40 * MINUTE));
+    near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
+  });
+}
 
-test("turbine trip from full power does not trip the reactor", () => {
-  const p = new Plant("power");
-  p.advance(10);
-  p.tripTurbine();
-  rodeThrough(p, watch(p, 20 * MINUTE));
-  near(p.reactor.neutrons, 0.25, 0.02, "reactor power");
-});
+for (const set of ROD_SETS) {
+  test(`${set.name}: turbine trip from full power does not trip the reactor`, () => {
+    const p = new Plant("power", set);
+    p.advance(10);
+    p.tripTurbine();
+    rodeThrough(p, watch(p, 20 * MINUTE));
+    near(p.reactor.neutrons, 0.25, 0.02, "reactor power");
+  });
+}
 
 test("a turbine trip without condenser still trips the reactor", () => {
   const p = new Plant("power");
@@ -120,24 +133,26 @@ test("a turbine trip without condenser still trips the reactor", () => {
   assert.ok(p.turbine.tripped && p.reactor.scrammed);
 });
 
-for (const [name, pump, load] of [
-  ["coolant", (p: Plant) => p.sgs[0].pump, 0.6],
-  ["feedwater", (p: Plant) => p.feedPumps[0], 0.55],
-] as const) {
-  test(`losing one ${name} pump cuts the power instead of tripping the reactor, until the pump is back`, () => {
-    const p = new Plant("power");
-    p.advance(10);
-    pump(p).on = false;
-    const seen = watch(p, 15 * MINUTE);
-    rodeThrough(p, seen);
-    near(p.electricPower, load * RATED_ELECTRIC, 10, "electric power");
-    pump(p).on = true;
-    // The load comes back at the chosen rate, not in one step.
-    p.advance(MINUTE);
-    assert.ok(p.electricPower < (load + 0.08) * RATED_ELECTRIC, `${p.electricPower} MW after a minute`);
-    rodeThrough(p, watch(p, 15 * MINUTE));
-    near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
-  });
+for (const set of ROD_SETS) {
+  for (const [name, pump, load] of [
+    ["coolant", (p: Plant) => p.sgs[0].pump, 0.6],
+    ["feedwater", (p: Plant) => p.feedPumps[0], 0.55],
+  ] as const) {
+    test(`${set.name}: losing one ${name} pump cuts the power instead of tripping the reactor, until the pump is back`, () => {
+      const p = new Plant("power", set);
+      p.advance(10);
+      pump(p).on = false;
+      const seen = watch(p, 15 * MINUTE);
+      rodeThrough(p, seen);
+      near(p.electricPower, load * RATED_ELECTRIC, 10, "electric power");
+      pump(p).on = true;
+      // The load comes back at the chosen rate, not in one step.
+      p.advance(MINUTE);
+      assert.ok(p.electricPower < (load + 0.08) * RATED_ELECTRIC, `${p.electricPower} MW after a minute`);
+      rodeThrough(p, watch(p, 15 * MINUTE));
+      near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
+    });
+  }
 }
 
 test("a stuck rod does not block automatic control after a power limitation", () => {

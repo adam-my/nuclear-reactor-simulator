@@ -106,7 +106,7 @@ export default function Home() {
             <SwitchPanel plant={plant} act={act} />
           </div>
           <div className="mt-4 h-80">
-            <Display plant={plant} act={act} range={range} setRange={setRange} />
+            <Display plant={plant} act={act} start={start} range={range} setRange={setRange} />
           </div>
           <div className="flex mt-4 w-full gap-1">
             {DISPLAYS.map((d, i) => (

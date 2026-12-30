@@ -11,7 +11,7 @@ type Mode = "power" | "temp" | "rods";
 const MODES: { id: Mode; label: string; help: string }[] = [
   { id: "power", label: "Neutron flux", help: "Where fission happens, seen from above. Inserted rods push the power away from them. For the view from the side, see the Core tab." },
   { id: "temp", label: "Fuel temp", help: "Estimated fuel temperature of each assembly." },
-  { id: "rods", label: "Rod map", help: "Which assemblies hold control rods and how deep they are." },
+  { id: "rods", label: "Rod map", help: "Which assemblies hold control rods and how deep they are. Grey rods absorb about half as much as black ones." },
 ];
 
 const RADIUS = Math.sqrt(74); // in assemblies, gives the 241 fuel assemblies of the EPR
@@ -48,6 +48,10 @@ const NEIGHBOURS = new Map(SLICE.flat().map((cell) => [
     .filter((n) => n.weight > 0.02),
 ]));
 
+/** Inserted black and grey rods on the rod map. */
+const BLUE = "57,135,229";
+const GREY = "150,150,150";
+
 const HEAT = [[0, 0, 0], [110, 0, 0], [220, 40, 0], [255, 170, 0], [255, 255, 170]];
 
 /** Black body style ramp, 0..1. */
@@ -69,7 +73,7 @@ export default function CoreMap({ plant }: { plant: Plant }) {
     // Fresh fuel is spread so that the power is flatter than in a core of uniform fuel (square root of a cosine).
     let flux = Math.sqrt(Math.cos((Math.hypot(cell.dx, cell.dy) / (RADIUS + 1)) * (Math.PI / 2)));
     for (const { site, weight } of NEIGHBOURS.get(cell.name)!) {
-      flux *= 1 - 0.4 * weight * reactor.rods[site.bank][site.quarter];
+      flux *= 1 - 0.4 * weight * plant.rodSet.strength(site.bank) * reactor.rods[site.bank][site.quarter];
     }
     shape.set(cell.name, flux);
     total += flux;
@@ -83,7 +87,7 @@ export default function CoreMap({ plant }: { plant: Plant }) {
     const site = SITE_BY_NAME.get(name);
     const insertion = site ? reactor.rods[site.bank][site.quarter] : 0;
     const title = `${name}: ${(power * 100).toPrecision(2)}% power, ${Math.round(temp)} K`
-      + (site ? `\n${site.bank === SHUTDOWN_BANK ? "Shutdown" : "Control"} bank ${ROD_BANKS[site.bank].name}: ${Math.round(insertion * 100)}% inserted` : "");
+      + (site ? `\n${site.bank === SHUTDOWN_BANK ? "Shutdown" : "Control"} bank ${ROD_BANKS[site.bank].name}${plant.rodSet.isGrey(site.bank) ? " (grey rods)" : ""}: ${Math.round(insertion * 100)}% inserted` : "");
 
     if (mode === "rods") {
       if (!site) return { id: name, name, title };
@@ -93,7 +97,7 @@ export default function CoreMap({ plant }: { plant: Plant }) {
         title,
         bold: true,
         ink: "#fff",
-        fill: `rgba(57,135,229,${insertion.toFixed(2)})`,
+        fill: `rgba(${plant.rodSet.isGrey(site.bank) ? GREY : BLUE},${insertion.toFixed(2)})`,
       };
     }
     return { id: name, name, title, bold: !!site, ...heat(mode === "power" ? power / 1.5 : (temp - 500) / 1300) };
@@ -105,7 +109,7 @@ export default function CoreMap({ plant }: { plant: Plant }) {
         <ReactorSlice rows={rows} />
         <div className="flex items-center justify-center gap-2 text-white text-xs mt-1 h-4">
           {mode === "rods" ? (
-            <>withdrawn <span className="w-32 h-2 border border-[#888]" style={{ background: "linear-gradient(to right, #000, #3987e5)" }} /> inserted</>
+            <>withdrawn <span className="w-32 h-2 border border-[#888]" style={{ background: `linear-gradient(to right, #000, rgb(${BLUE}))` }} /> inserted{plant.rodSet.isGrey(0) && <><span className="w-4 h-2 ml-2 border border-[#888]" style={{ background: `rgb(${GREY})` }} /> grey rods</>}</>
           ) : (
             <>
               {mode === "power" ? "0%" : "500 K"}

@@ -2,14 +2,15 @@ import Terms from "@/components/term";
 import { HOUR } from "@/simulation/clock";
 import { REFERENCE_INCIDENT } from "@/simulation/grid";
 import { Plant, STATION_BLACKOUT } from "@/simulation/plant";
-import { Act } from "@/simulation/use-simulation";
+import { ROD_SETS } from "@/simulation/reactor";
+import { Act, Start } from "@/simulation/use-simulation";
 
 type Fault = { label: string; tip: string; run: (p: Plant) => void; disabled?: boolean };
 
 const FAULT_TIME = 48 * HOUR;
 
 /** Station from which the instructor of a real training simulator makes things go wrong. */
-export default function Instructor({ plant, act }: { plant: Plant; act: Act }) {
+export default function Instructor({ plant, act, start }: { plant: Plant; act: Act; start: Start }) {
   const { safeguards } = plant;
   const breakTrains = (count: number) => (p: Plant) => {
     for (const pump of [...p.safeguards.mhsi.slice(-count), ...p.safeguards.lhsi.slice(-count)]) {
@@ -67,7 +68,19 @@ export default function Instructor({ plant, act }: { plant: Plant; act: Act }) {
           </div>
         </div>
       ))}
-      <p className="col-span-2 text-[#ccc] self-end">Instructor station: break something and see how the plant copes. Breaks are not announced. Finding them is the operator&apos;s job.</p>
+      <p className="text-[#ccc] self-end leading-5">Instructor station: break something and see how the plant copes. Breaks are not announced.</p>
+      <div className="self-end flex items-center gap-1">
+        <span className="mr-2">Control rods</span>
+        {ROD_SETS.map((set) => (
+          <button
+            key={set.name} className={`btn narrow !h-9 !px-2.5 bg-[#777777] text-black ${plant.rodSet === set ? "selected" : ""}`} aria-pressed={plant.rodSet === set}
+            data-tip={`${set.isGrey(0) ? "Flamanville 3: banks P1 and P2 are grey, the other 81 clusters are black. The hottest spot stays cooler, but the rods travel further." : "UK EPR: all 89 clusters are black. The rods travel less, but the hottest spot runs hotter."} Starts the scenario over.`}
+            onClick={() => start(plant.scenario, set)}
+          >
+            {set.name}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -7,7 +7,7 @@
  * the temperature, the heavy banks P3 to P5 stay near the top and hold the axial offset.
  */
 import { MEAN_COOLANT, NO_LOAD_TEMP, ROD_SPEED } from "./epr";
-import { BANK_WORTH, CONTROL_BANKS, MODERATOR, POWER_DEFECT, REFERENCE, REFERENCE_OFFSET } from "./reactor";
+import { CONTROL_BANKS, MODERATOR, POWER_DEFECT, type RodSet } from "./reactor";
 import { clamp, sum } from "./util";
 
 /** Lowest power that automatic mode holds. The bypass takes the steam the turbine does not need [ARIS]. */
@@ -64,17 +64,16 @@ export function temperatureProgram(load: number) {
 
 /** The light banks keep this part of their worth in reserve, to lower the power further. Assumption. */
 const RESERVE = 0.2;
-const LIGHT_WORTH = sum(LIGHT_BANKS.map((b) => BANK_WORTH[b]));
 
 /**
  * How much the light banks should absorb at a given power, pcm: just enough that pulling them out brings the plant back
  * to full power without touching the boron, as far as their worth allows. Boron then only has to follow xenon and make up
  * for the heavy banks.
  */
-export function referenceWorth(power: number) {
-  const wanted = sum(LIGHT_BANKS.map((b) => REFERENCE.bankWorth[b]))
+export function referenceWorth(power: number, { reference, bankWorth }: RodSet) {
+  const wanted = sum(LIGHT_BANKS.map((b) => reference.bankWorth[b]))
     + POWER_DEFECT * (1 - power) + MODERATOR * (temperatureProgram(power) - MEAN_COOLANT);
-  return Math.min(wanted, (1 - RESERVE) * LIGHT_WORTH);
+  return Math.min(wanted, (1 - RESERVE) * sum(LIGHT_BANKS.map((b) => bankWorth[b])));
 }
 
 export type BoronAction = "borate" | "hold" | "dilute";
@@ -96,6 +95,8 @@ export class ReactorControl {
   private heavy = 0;
   /** Where the operator wants the heavy banks, when the axial offset is controlled by hand. */
   heavyTarget: number | null = null;
+
+  constructor(private readonly rodSet: RodSet) {}
 
   /** Start from the present state, so that switching to automatic does not make the rods jump. */
   reset({ power, load }: Measurements, targets: number[]) {
@@ -127,7 +128,9 @@ export class ReactorControl {
 
     const lightEnd = sequenceLength(LIGHT_BANKS.length);
     const heavyEnd = sequenceLength(HEAVY_BANKS.length);
-    const light = this.light + demand * ROD_SPEED * dt;
+    // Grey rods have to move further for the same effect.
+    const lightSpeed = clamp(demand / this.rodSet.strength(LIGHT_BANKS[0]), -1, 1) * ROD_SPEED;
+    const light = this.light + lightSpeed * dt;
     this.light = clamp(light, 0, lightEnd);
 
     // The heavy banks help when the light ones have reached their end or when the temperature is far off.
@@ -135,7 +138,7 @@ export class ReactorControl {
     if (light !== this.light || Math.abs(demand) === 1) heavySpeed = demand * ROD_SPEED;
     else if (this.heavyTarget !== null) heavySpeed = clamp((this.heavyTarget - this.heavy) / dt, -ROD_SPEED, ROD_SPEED);
     else if (load >= MIN_AUTO_POWER) {
-      const excess = axialOffset - REFERENCE_OFFSET;
+      const excess = axialOffset - this.rodSet.reference.offset;
       const tilt = Math.sign(excess) * Math.max(0, Math.abs(excess) - OFFSET_DEAD_BAND);
       const wanted = clamp(tilt / OFFSET_FULL_SPEED, -1, 1) * OFFSET_SPEED;
       if (wanted * demand >= 0 || Math.abs(demand) < TEMPERATURE_FIRST) heavySpeed = wanted;
@@ -152,7 +155,7 @@ export class ReactorControl {
     const error = coolantTemp - (load < MIN_AUTO_POWER ? MEAN_COOLANT : temperatureProgram(load));
     if (error > BORON_HELPS) return "borate";
     if (error < -BORON_HELPS && load >= MIN_AUTO_POWER) return "dilute";
-    const surplus = worth - referenceWorth(power);
+    const surplus = worth - referenceWorth(power, this.rodSet);
     if (surplus > BORON_START) return "borate";
     if (surplus < -BORON_START) return "dilute";
     return Math.abs(surplus) < BORON_STOP ? "hold" : current;

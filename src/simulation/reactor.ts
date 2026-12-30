@@ -26,10 +26,17 @@ export const CONTROL_BANKS = [0, 1, 2, 3, 4] as const;
 /** Each bank is followed as four quarters, so that a single stuck rod can be told apart. */
 export const QUARTERS = 4;
 
-/** All 89 clusters fully inserted, pcm [PCSR 4.3, table 5]. */
-const TOTAL_ROD_WORTH = 10930;
-/** Worth of each fully inserted bank, pcm. Every cluster is assumed to absorb the same. */
-export const BANK_WORTH = ROD_BANKS.map(({ clusters }) => (TOTAL_ROD_WORTH * clusters) / sum(ROD_BANKS.map((b) => b.clusters)));
+/**
+ * Worth of one fully inserted black cluster with its 24 absorbing rods, pcm. All 89 together absorb 10 930 pcm
+ * [PCSR 4.3, table 5], and each is assumed to absorb the same. In a French 1300 MW plant it is 123 pcm as well [Muniglia].
+ */
+const BLACK_CLUSTER = 10930 / 89;
+/**
+ * What a grey cluster absorbs compared with a black one. In French 1300 MW plants 8 of its rods absorb and 16 are plain
+ * steel. The computed worth of banks G1 and G2 per cluster is 59 pcm, that of N1, N2 and R 123 pcm [Muniglia, figures 2.7
+ * and 2.8]. How many rods absorb in an EPR is blacked out in its safety report.
+ */
+export const GREY_STRENGTH = 0.48;
 const TRIP_SPEED = 0.4;
 
 const BETA = 650; // delayed neutron fraction, pcm. [PCSR 4.3, table 3] gives 450 to 730
@@ -58,8 +65,6 @@ export const POWER_DEFECT = -DOPPLER * FUEL_RISE;
 
 /** Boron at full power with xenon, ppm. With all rods out the core needs 1535 ppm [PCSR 4.3, table 4]. */
 export const NOMINAL_BORON = 1500;
-/** Boron of a hot, shut down core that waits for its startup, ppm. Makes it critical with the rods about half way. */
-export const STARTUP_BORON = 2000;
 const REF_FUEL = MEAN_COOLANT + FUEL_RISE;
 
 /** Average linear power density of the fuel rods at rated power, W/cm [ARIS]. */
@@ -118,8 +123,6 @@ export type CoolantState = {
   voids: number;
 };
 
-/** What fresh fuel has in excess, pcm. Set at the end of this file, by solving the core at full power. */
-let excess = 0;
 
 // The loops below run thousands of times a second. A constant of this file is much faster there than an imported one.
 const COUNT = SLICES;
@@ -174,7 +177,7 @@ export class Reactor {
   reactivity: Reactivity = { excess: 0, rods: 0, boron: 0, doppler: 0, moderator: 0, xenon: 0, net: 0 };
 
   /** A core at rated power with the given bank insertions, at equilibrium. */
-  constructor(insertions: number[]) {
+  constructor(insertions: number[], readonly rodSet: RodSet) {
     this.targets = [...insertions];
     this.rods = insertions.map((p) => Array<number>(QUARTERS).fill(p));
     ROD_BANKS.forEach((_, b) => this.updateCoverage(b));
@@ -251,7 +254,7 @@ export class Reactor {
   makeCold(temp: number) {
     this.neutrons = 1e-4;
     this.precursors = 1e-4;
-    this.boron = STARTUP_BORON;
+    this.boron = this.rodSet.startupBoron;
     this.fuelProfile.fill(temp);
     this.iodineProfile.fill(0);
     this.xenonProfile.fill(0);
@@ -309,7 +312,7 @@ export class Reactor {
 
   /** Reactivity that a bank takes at the moment, pcm (positive). */
   bankWorth(bank: number) {
-    return BANK_WORTH[bank] * this.shape.average(this.coverage[bank]);
+    return this.rodSet.bankWorth[bank] * this.shape.average(this.coverage[bank]);
   }
 
   private isStuck(bank: number, rod: number) {
@@ -326,12 +329,17 @@ export class Reactor {
     this.targets = this.targets.map(() => 1);
   }
 
-  /** Cut power within seconds by dropping whole banks, P1 first, until they absorb at least `worth` pcm more. */
+  /** Cut power within seconds by dropping whole banks: those that together come closest to absorbing `worth` pcm more. */
   dropBanks(worth: number) {
-    let missing = worth;
-    for (const b of CONTROL_BANKS) {
-      if (missing <= 0) break;
-      missing -= BANK_WORTH[b] - this.bankWorth(b);
+    const gain = CONTROL_BANKS.map((b) => this.rodSet.bankWorth[b] - this.bankWorth(b));
+    const error = (banks: number[]) => Math.abs(sum(banks.map((b) => gain[b])) - worth);
+    let best: number[] = [];
+    // Each number up to 2^5 stands for one choice of the 5 control banks.
+    for (let choice = 1; choice < 1 << CONTROL_BANKS.length; choice++) {
+      const banks = CONTROL_BANKS.filter((b) => choice & (1 << b));
+      if (error(banks) < error(best)) best = banks;
+    }
+    for (const b of best) {
       this.targets[b] = 1;
       this.partialTrip = true;
     }
@@ -412,7 +420,7 @@ export class Reactor {
     const { absorption } = this;
     absorption.fill(0);
     this.coverage.forEach((coverage, b) => {
-      const worth = BANK_WORTH[b];
+      const worth = this.rodSet.bankWorth[b];
       for (let i = 0; i < COUNT; i++) absorption[i] += worth * coverage[i];
     });
   }
@@ -421,6 +429,7 @@ export class Reactor {
     const { shape, local, fuelProfile, xenonProfile, absorption } = this;
     heating(shape.power, this.heating);
     const uniform = BORON * (this.boron - NOMINAL_BORON);
+    const { excess } = this.rodSet;
     for (let i = 0; i < COUNT; i++) {
       local[i] = uniform - absorption[i] + XENON * xenonProfile[i] + DOPPLER * (fuelProfile[i] - REF_FUEL)
         + MODERATOR * (coolantTemp + rise * this.heating[i] - MEAN_COOLANT);
@@ -453,18 +462,50 @@ export class Reactor {
   }
 }
 
-/** Where the rods stand at full power: P1 half way, the others nearly out. Assumption, worth about 300 pcm. */
+/** Where the rods stand at full power: P1 half way, the others nearly out. Assumption. */
 export const FULL_POWER_RODS = [0.45, 0, 0.1, 0, 0, 0];
 
-// The core is exactly critical at full power with FULL_POWER_RODS and NOMINAL_BORON.
-const reference = new Reactor(FULL_POWER_RODS);
-excess = -reference.shape.eigenvalue;
-/** Axial offset of that core. Automatic control keeps the power shape close to it. */
-export const REFERENCE_OFFSET = reference.axialOffset;
-export const REFERENCE_XENON_OFFSET = reference.xenonOffset;
-/** Its power shape, xenon and what each rod bank takes (pcm), to compare with. */
-export const REFERENCE = {
-  power: reference.shape.power,
-  xenon: reference.xenonProfile,
-  bankWorth: ROD_BANKS.map((_, b) => reference.bankWorth(b)),
-};
+/** The rod clusters that a core is fitted with, and what follows from them. */
+export class RodSet {
+  /** Worth of each fully inserted bank, pcm. */
+  readonly bankWorth: number[];
+  /** What fresh fuel has in excess, pcm. Makes the core exactly critical at full power with FULL_POWER_RODS and NOMINAL_BORON. */
+  readonly excess: number = 0;
+  /**
+   * That core, to compare with: its power shape, xenon, axial offsets and what each bank takes (pcm). Automatic control
+   * keeps the power shape close to it.
+   */
+  readonly reference: { power: Float64Array; xenon: Float64Array; offset: number; xenonOffset: number; bankWorth: number[] };
+
+  /**
+   * @param startupBoron of a hot, shut down core that waits for its startup, ppm. Chosen so that the core becomes critical
+   * 10 minutes after bank P3 is sent half way. Weaker rods leave more to the boron.
+   */
+  constructor(readonly name: string, private readonly greyBanks: readonly number[], readonly startupBoron: number) {
+    this.bankWorth = ROD_BANKS.map(({ clusters }, b) => BLACK_CLUSTER * clusters * this.strength(b));
+    const core = new Reactor(FULL_POWER_RODS, this);
+    this.excess = -core.shape.eigenvalue;
+    this.reference = {
+      power: core.shape.power, xenon: core.xenonProfile, offset: core.axialOffset, xenonOffset: core.xenonOffset,
+      bankWorth: ROD_BANKS.map((_, b) => core.bankWorth(b)),
+    };
+  }
+
+  isGrey(bank: number) {
+    return this.greyBanks.includes(bank);
+  }
+
+  /** What a cluster of this bank absorbs compared with a black one. */
+  strength(bank: number) {
+    return this.isGrey(bank) ? GREY_STRENGTH : 1;
+  }
+}
+
+/**
+ * Flamanville 3 has 81 black and 8 grey clusters [RDS FA3, section 4.1]. Which banks the grey ones belong to is blacked
+ * out. P1 and P2 are an inference: they have 8 clusters together, and go deepest into the core, like X1 in an N4 plant.
+ */
+export const GREY_RODS = new RodSet("8 grey", [0, 1], 2060);
+/** The UK EPR and the design in ARIS have 89 clusters of the same type. */
+export const BLACK_RODS = new RodSet("All black", [], 2000);
+export const ROD_SETS = [GREY_RODS, BLACK_RODS];

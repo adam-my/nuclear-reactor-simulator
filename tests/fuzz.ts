@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { HOUR, MINUTE } from "../src/simulation/clock";
 import { Plant, SCENARIOS } from "../src/simulation/plant";
+import { ROD_SETS } from "../src/simulation/reactor";
 import { stateFunctions, strategy } from "../src/simulation/diagnosis";
 import { guide } from "../src/simulation/guide";
 import { FASTEST_RAMP } from "../src/simulation/turbine";
@@ -19,7 +20,7 @@ export function fuzz(batch: number) {
   };
   for (let seed = first; seed < first + RUNS_PER_BATCH; seed++) {
     const rnd = random(seed);
-    const p = new Plant(SCENARIOS[seed % SCENARIOS.length].id);
+    const p = new Plant(SCENARIOS[seed % SCENARIOS.length].id, ROD_SETS[seed % 3 === 0 ? 1 : 0]);
     p.autoProtection = rnd() < 0.5;
     p.rodMode = (["auto", "sequence", "bank"] as const)[Math.floor(rnd() * 3)];
     const pumps = [...p.sgs.map((sg) => sg.pump), ...p.feedPumps, ...p.cooling.pumps, p.auxCoolantPump, p.emergencyFeedPump, p.diesel, ...p.safeguards.pumps.map(({ pump }) => pump), p.containment.chrs];

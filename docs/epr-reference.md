@@ -18,6 +18,9 @@ The simulator stays a learning toy: it is not validated against a real plant.
 | PCSR 14.1, 14.4, 14.5 | The same report: [14.1 Plant characteristics](https://www.edfenergy.com/media/20625/download), [14.4 PCC-3 events](https://www.edfenergy.com/media/20627/download) (small break, one tube), [14.5 PCC-4 events](https://www.edfenergy.com/media/20629/download) (larger breaks) |
 | PCSR 18.3 | The same report: [18.3 Abnormal operation](https://www.edfenergy.com/media/20656/download) |
 | ONR | Office for Nuclear Regulation, [assessment of the UK EPR human factors](https://www.onr.org.uk/media/15vlqtns/ukepr-hf-onr-gda-ar-11-028-r-rev-0.pdf) |
+| RDS FA3 | EDF, safety report of Flamanville 3, public version 2023, [chapter 4: Reactor and core physics](https://reglementation-controle.asnr.fr/content/download/189832/file/4.%20R%C3%A9acteur%20%E2%80%93%20physique%20du%20c%C5%93ur%20-%20Rapport%20de%20s%C3%BBret%C3%A9.pdf) (in French, partly blacked out) |
+| NEA 2011 | OECD Nuclear Energy Agency, [Technical and economic aspects of load following with nuclear power plants](https://www.oecd-nea.org/ndd/reports/2011/load-following-npp.pdf) |
+| Muniglia | M. Muniglia, [thesis on load following with pressurized water reactors](https://theses.hal.science/tel-01678043/document), CEA and Université Paris-Saclay (in French). **A 1300 MW plant, not an EPR** |
 | NP-T-3.23 | IAEA Nuclear Energy Series NP-T-3.23, Non-baseload operation in nuclear power plants |
 | UCTE | UCTE Operation Handbook, [appendix 1: Load-frequency control and performance](https://www.entsoe.eu/fileadmin/user_upload/_library/publications/entsoe/Operation_Handbook/Policy_1_Appendix%20_final.pdf), 2004 |
 | LFC 2024 | ENTSO-E, [Load-frequency control annual report 2024](https://eepublicdownloads.entsoe.eu/clean-documents/SOC%20documents/LFC/20260211_ALFC_report_2024_updated.pdf) |
@@ -58,7 +61,8 @@ PCSR 4.3 lists several cores. All values here are for uranium fuel in cycles of 
 | Critical boron, all rods out, rated power | 1971 ppm without xenon, 1535 ppm with. So xenon takes 2616 pcm | PCSR 4.3, table 4 |
 | Doppler coefficient | -2.5 pcm/°C. The report gives a range from -4.03 to -1.98 | PCSR 4.3, table 3 |
 | Delayed neutrons | 650 pcm. The report gives a range from 450 to 730 | PCSR 4.3, table 3 |
-| Rod clusters | 89, worth 10 930 pcm together | PCSR 4.3, table 5 |
+| Rod clusters, all black | 89, worth 10 930 pcm together | PCSR 4.3, table 5 |
+| Rod clusters at Flamanville 3 | 81 black and 8 grey | RDS FA3, section 4.1 |
 | Position of every cluster, and the banks P1 to P5 and N | Sequence 1 of four that take turns during a cycle | PCSR 4.3, figure 29 |
 | Average linear power | 166.7 W/cm | ARIS |
 | Hottest rod | 1.8 times the average | PCSR 4.3, table 1 (limit used in the accident analysis) |
@@ -99,6 +103,9 @@ core, and its eigenvector the power shape. The shape follows changes at once.
 | Period of a xenon oscillation | 29.2 h | About 30 h for large PWRs |
 | Damping of that oscillation | -0.049 per hour | -0.049 and -0.014 per hour in two cases of a [stability study](https://www.epj-n.org/articles/epjn/pdf/2020/01/epjn190079.pdf) for another PWR |
 
+The published values are for a core without grey rods, so the simulated ones in this section are too. With the grey rods of
+Flamanville 3 the axial offset at rated power is -14.1% and the peak 1.39.
+
 None of these four results was used to choose a parameter. They do depend on the migration area, which is an assumption:
 
 | Migration area | Axial offset | Period | Damping |
@@ -112,6 +119,37 @@ With 40 slices instead of 20 the offset is -18.3%, the period is the same and th
 The axial offset is (top - bottom) / (top + bottom). The operating diagram in the Core tab shows it times the reactor
 power, and allows 5% of rated power on either side of the reference (NP-T-3.23 gives ±5% for load following).
 
+## Grey rods
+
+A black cluster has 24 absorbing rods. In a grey one some of them are plain steel, so it disturbs the power less. French plants
+have used grey rods for load following since the 1980s, and an N4 plant has 8 grey clusters as well (NEA 2011). The design in ARIS and the UK EPR
+have none, Flamanville 3 has 8. The game starts with the 8 grey clusters, and the Instructor tab switches to all black.
+
+| Quantity | Value | Reason |
+| --- | --- | --- |
+| Which banks are grey | P1 and P2 | **An inference.** The safety report blacks out this figure. These two banks have 8 clusters together and go deepest into the core, like bank X1 of an N4 plant |
+| Strength of a grey cluster | 0.48 of a black one | Muniglia, figures 2.7 and 2.8: banks G1 and G2 have 59 pcm per cluster, N1, N2 and R have 123 pcm. Read off the curves, with a possible range from 0.42 to 0.60. The black value is the same as in the EPR, 10 930 / 89 = 123 pcm. NEA 2011 only says "several times less efficient" |
+| All rods together | 10 420 pcm instead of 10 930 pcm | Follows from the above |
+
+The curves of the thesis were integrated from the drawing. Their sum is 8% below the total that the same figure shows.
+
+What the grey rods change in this model, with automatic control:
+
+| | 8 grey | All black |
+| --- | --- | --- |
+| Hottest spot at rated power | 416 W/cm | 430 W/cm |
+| Hottest spot during a day with a night at 60% | 422 W/cm | 439 W/cm |
+| Largest axial offset error that day | 3.5% | 2.2% |
+| Distance travelled by all banks that day | 10.3 core heights | 5.8 core heights |
+| Water / boric acid used that day | 23 t / 7.5 t | 20 t / 6.8 t |
+| Coolant off target, 100-60-100% at 5% per minute | 1.9 K | 1.7 K |
+| Coolant off target, the same at 10% per minute | 6.2 K | 2.5 K |
+
+So the grey rods lower the peak at the price of more movement. They are not strong enough for 10% per minute, twice what the
+EPR is designed for: the drives run at full speed, and P3 has to help, which pushes the axial offset out of its band for about 5 minutes.
+Published advantages that **do not show up here** are less water and acid and a better axial offset (NEA 2011). The banks of the game are too few and too
+simply controlled for that, and the model does not know that a black rod also distorts the power around it sideways.
+
 ## Control
 
 | Function | How it works here | Source |
@@ -124,7 +162,7 @@ power, and allows 5% of rated power on either side of the reference (NP-T-3.23 g
 | Linear power above 470 W/cm | Alarm. No more load, and rods may not move in the direction that makes the peak worse | PCSR 4.4, section 6.2 |
 | Linear power above 500 W/cm | Turbine load and reactor power come down | PCSR 4.4 describes this second setting without a value: assumption |
 | Linear power above 590 W/cm | Reactor trip | PCSR 4.4, table 1 |
-| Power limitation | Drops whole rod banks when the load is lost, or when a coolant or feedwater pump stops | Partial trip of the US EPR. The power levels, 60% and 55%, are assumptions |
+| Power limitation | Drops whole rod banks when the load is lost, or when a coolant or feedwater pump stops: those that together come closest to the power that has to go | Partial trip of the US EPR. The power levels, 60% and 55%, and the choice of the banks are assumptions |
 | Primary frequency control | The turbine valves react to the frequency at once: 44 MW for 50 mHz (droop 4%), at most 2.5% of rated output | Droop of French plants, 3.6 and 3.8%: NP-T-3.23. Steps of 2.5%: PCSR 18.2 |
 | Secondary frequency control | Adds N x 7.5% of rated output, at 1% per minute. The grid operator sends N, from -1 to +1 | NP-T-3.23, annex II-5.1. Both controls together 10%: T1391. Ramp: PCSR 18.2 |
 | House load | When the grid is lost, the generator keeps powering the plant itself | ARIS, section on electrical systems |
@@ -138,19 +176,21 @@ Simulated with automatic rods, starting from a steady plant. None of them trips 
 
 | Event | Source | Primary pressure | Highest steam pressure |
 | --- | --- | --- | --- |
-| 100-60-100% at 5% per minute | ARIS, T1391 | 154.0 to 156.7 bar | 87.8 bar |
-| 60-25-60% at 2.5% per minute | ARIS, T1391 | 153.7 to 156.6 bar | 87.8 bar |
-| 100-60-100% at 10% per minute | ARIS | 153.1 to 157.5 bar | 88.0 bar |
-| Steps from 100% to 90% and back | T1391 | 152.9 to 158.5 bar | 82.5 bar |
-| Full load rejection to house load | ARIS, T1391 | 148.4 to 158.0 bar | 92.4 bar |
-| Turbine trip from 100% | ARIS, T1391 | 148.7 to 159.2 bar | 93.4 bar |
-| One of four coolant pumps lost at 100% | ARIS | 149.7 to 158.7 bar | 85.3 bar |
-| One of two feedwater pumps lost at 100% | ARIS, T1391 | 147.4 to 158.7 bar | 87.0 bar |
+| 100-60-100% at 5% per minute | ARIS, T1391 | 152.9 to 157.4 bar | 87.7 bar |
+| 60-25-60% at 2.5% per minute | ARIS, T1391 | 153.4 to 156.7 bar | 87.7 bar |
+| 100-60-100% at 10% per minute | ARIS | 151.4 to 158.0 bar | 88.1 bar |
+| Steps from 100% to 90% and back | T1391 | 151.9 to 158.8 bar | 83.0 bar |
+| Full load rejection to house load | ARIS, T1391 | 148.9 to 155.8 bar | 92.0 bar |
+| Turbine trip from 100% | ARIS, T1391 | 149.4 to 155.9 bar | 93.0 bar |
+| One of four coolant pumps lost at 100% | ARIS | 151.6 to 157.6 bar | 83.4 bar |
+| One of two feedwater pumps lost at 100% | ARIS, T1391 | 149.4 to 162.7 bar | 89.2 bar |
 
-The axial offset stays in its band during the load changes in the first four rows, through a night at half load and through a day of
-following the grid. It leaves the band for about 30 seconds after a load rejection, a turbine trip or the loss of a coolant pump, and for
-less than two minutes after the loss of a feedwater pump. Starting a coolant pump again at 60% power pushes the pressure
-to 160.0 bar, just below the alarm.
+These values are for the core with 8 grey clusters. With black rods only the pressure stays between 148.4 and 159.2 bar in all eight.
+
+The axial offset stays in its band during the load changes in the first four rows, except at 10% per minute, through a night at half load
+and through a day of following the grid. It leaves the band for less than 10 seconds after a load rejection, a turbine trip or the loss of a
+pump, and for about a minute and a half when the feedwater pump comes back. The loss of a feedwater pump and starting a coolant pump
+again at 60% power (161.0 bar) push the pressure past the alarm at 160 bar, but not to the trip at 166.5 bar.
 
 The relief valves open at 95 bar, and the reactor trips at 135 and 166.5 bar (PCSR 14.1).
 
@@ -173,7 +213,7 @@ RBWMS, GCT for MSB, VDA for MSRT, ASG for EFWS and ARE for MFWS.
 The colours, the layout and the switches are the game's own: no picture with enough detail was found. There is one switch per
 function where an EPR has several trains.
 
-Not simulated: grey rods, and the failure of a control system.
+Not simulated: the failure of a control system.
 
 ## Accidents
 
@@ -322,9 +362,9 @@ No published EPR value was found for these.
 | Pump repair, stuck rod, grid outage | 1.5 h, 3 h, 2 h | Chosen for the game |
 | Migration area of neutrons | 60 cm² | Typical of a hot PWR core. See the table above for its effect |
 | Reflection at the ends of the core | Flux falls to zero 10 cm outside the fuel | Order of magnitude |
-| Worth of a rod cluster | The same for all 89 | The report only gives the total |
-| Rods at full power | P1 45%, P3 10% inserted | About 140 pcm. PCSR 4.3 allows up to 400 pcm at rated power |
-| Boron at full power and at startup | 1500 and 2000 ppm | Critical with the rods above, and with P3 half inserted |
+| Worth of a black rod cluster | The same for all of them | The report only gives the total |
+| Rods at full power | P1 45%, P3 10% inserted | About 80 pcm with grey rods, 140 pcm with black ones only. PCSR 4.3 allows up to 400 pcm at rated power |
+| Boron at full power and at startup | 1500 and 2060 ppm, or 2000 ppm with black rods only | Critical with the rods above, and with P3 half inserted |
 | Radial power map | Square root of a cosine, dented by the rods | For display only, it does not change the reactivity |
 | End of the game | Half of the fuel destroyed | About as much as melted at Three Mile Island, from memory |
 
@@ -369,7 +409,7 @@ The EPR's batteries last two hours, and its blackout diesels have to be started 
 ## Checks
 
 `npm test` covers the IF97 verification values, the rated steady state, conservation of primary water, pressure
-after a reactor trip, every load change in the table above, ten hours at half load, a day of following the grid, the 30 minutes
+after a reactor trip, every load change in the table above and ten hours at half load with both sets of rods, a day of following the grid, the 30 minutes
 without feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions. It also compares xenon
 with its analytical solution, decay heat with ANS-5.1, and one scenario at three clock speeds.
 
@@ -381,7 +421,7 @@ For the grid it checks the rows of the comparison above, the droop and limits of
 a day on frequency control, the Grid split scenario with and without help, and load shedding when the plant trips in a cut off region.
 
 For the core it compares a uniform core with diffusion theory (leakage and peak within 1%), the shape at rated power with the
-published range, and the period of a xenon oscillation with 25 to 35 hours. It checks the total rod worth, that the parts of the
+published range, and the period of a xenon oscillation with 25 to 35 hours. It checks the total rod worth, the strength of the grey rods against the thesis, that the parts of the
 reactivity add up, and that automatic control, or an operator who corrects P3 every half hour, can stop the xenon swing.
 
 Smaller integration steps, 0.025 s and 0.0125 s instead of 0.05 s, were checked by hand. The pressures in the load change table move

@@ -1,23 +1,28 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { HOUR, MINUTE } from "../src/simulation/clock";
+import { referenceWorth } from "../src/simulation/control";
 import { RATED_ELECTRIC } from "../src/simulation/epr";
+import { ROD_SETS } from "../src/simulation/reactor";
 import { PULL_OUT_POWER } from "../src/simulation/turbine";
 import { Plant } from "../src/simulation/plant";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what}: ${actual}, expected ${expected} ± ${tolerance}`);
 
-test("half load for ten hours: boron makes up for xenon and leaves P1 near its place", () => {
-  const p = new Plant("power");
-  p.setLoad(0.5);
-  p.advance(10 * HOUR);
-  p.setLoad(1);
-  p.advance(HOUR);
-  assert.equal(p.reactor.scrammed, false);
-  near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
-  near(p.reactor.targets[0] + p.reactor.targets[1], 0.45, 0.15, "banks P1 and P2");
-});
+for (const set of ROD_SETS) {
+  test(`${set.name}: half load for ten hours: boron makes up for xenon and leaves P1 and P2 near their place`, () => {
+    const p = new Plant("power", set);
+    p.setLoad(0.5);
+    p.advance(10 * HOUR);
+    p.setLoad(1);
+    p.advance(HOUR);
+    assert.equal(p.reactor.scrammed, false);
+    near(p.electricPower, RATED_ELECTRIC, 5, "electric power");
+    // 75 pcm is 15% of the height for a black bank, and twice as much for a grey one.
+    near(p.reactor.bankWorth(0) + p.reactor.bankWorth(1), referenceWorth(p.reactor.neutrons, set), 75, "banks P1 and P2, pcm");
+  });
+}
 
 test("the load angle depends on the output, not on the demand", () => {
   const p = new Plant("power");

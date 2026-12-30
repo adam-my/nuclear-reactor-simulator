@@ -15,7 +15,7 @@ import { History } from "./history";
 import { type Leak, mixtureFlux, tubeLeak } from "./leak";
 import { LETDOWN_ISOLATION, loopMass, Pressurizer } from "./pressurizer";
 import {
-  CONTROL_BANKS, FUEL_DAMAGE_TEMP, FULL_POWER_RODS, POWER_DEFECT, QUARTERS, Reactor, REFERENCE_OFFSET,
+  CONTROL_BANKS, FUEL_DAMAGE_TEMP, FULL_POWER_RODS, GREY_RODS, POWER_DEFECT, QUARTERS, Reactor,
   ROD_BANKS, SHUTDOWN_BANK,
 } from "./reactor";
 import { RHR_PRESSURE, RHR_TEMP, Safeguards } from "./safeguards";
@@ -279,7 +279,7 @@ export class Plant {
   outOfBand = 0;
   /** The grid operator sets the load target instead of the plant operator. */
   remoteDispatch = false;
-  readonly control = new ReactorControl();
+  readonly control: ReactorControl;
   autoProtection = true;
   randomEvents = false;
 
@@ -306,9 +306,11 @@ export class Plant {
   /** When each reported alarm was last lit. */
   private announced = new Map<string, number>();
 
-  constructor(public scenario: ScenarioId) {
+  /** @param rodSet the rod clusters in the core, those of Flamanville 3 unless something else is asked for */
+  constructor(public scenario: ScenarioId, readonly rodSet = GREY_RODS) {
     const running = scenario !== "standby";
-    this.reactor = new Reactor(running ? FULL_POWER_RODS : [1, 1, 1, 1, 1, 0]);
+    this.reactor = new Reactor(running ? FULL_POWER_RODS : [1, 1, 1, 1, 1, 0], rodSet);
+    this.control = new ReactorControl(rodSet);
     this.sgs = [0, 1, 2, 3].map(() => new SteamGenerator(true));
 
     if (running) {
@@ -472,7 +474,7 @@ export class Plant {
 
   /** Distance of the axial offset from its reference. */
   get offsetError() {
-    return this.reactor.axialOffset - REFERENCE_OFFSET;
+    return this.reactor.axialOffset - this.rodSet.reference.offset;
   }
 
   /**
