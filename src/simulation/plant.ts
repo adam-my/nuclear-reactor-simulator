@@ -10,7 +10,7 @@ import {
   ROD_SPEED, waterCapacity,
 } from "./epr";
 import { Pump, Valve } from "./fluid";
-import { FREQUENCY_RANGE, GRID_FREQUENCY, PowerGrid } from "./grid";
+import { FREQUENCY_RANGE, GRID_FREQUENCY, LOST_IMPORT, PowerGrid } from "./grid";
 import { History } from "./history";
 import { type Leak, mixtureFlux, tubeLeak } from "./leak";
 import { LETDOWN_ISOLATION, loopMass, Pressurizer } from "./pressurizer";
@@ -166,7 +166,7 @@ export type BoronMode = BoronAction | "auto";
 /** Auto: the controller moves the banks. Sequence: the operator moves them one after the other. Bank: each on its own. */
 export type RodMode = "auto" | "sequence" | "bank";
 export type Cooldown = "hold" | "partial" | "normal";
-export type ScenarioId = "standby" | "power" | "xenon" | "blackout" | "leak" | "tube";
+export type ScenarioId = "standby" | "power" | "xenon" | "blackout" | "leak" | "tube" | "split";
 export type Sample = {
   t: number;
   thermal: number;
@@ -185,12 +185,18 @@ export type Sample = {
   xenonOffset: number;
   /** Fission power, fraction of rated. */
   neutrons: number;
+  /** Difference of the grid from 50 Hz, mHz. */
+  deviation: number;
+  /** Added to the load by primary and secondary control, MW. */
+  primaryControl: number;
+  secondaryControl: number;
 };
 
 export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
   { id: "standby", label: "Startup", help: "Hot, shut down plant. Bring it to power and connect it to the grid." },
   { id: "power", label: "Full power", help: "Plant running at 100%. Follow the grid demand." },
   { id: "xenon", label: "Xenon swing", help: "The power swings between the top and the bottom of the core. Steady it by hand." },
+  { id: "split", label: "Grid split", help: "A storm cuts your region off from the rest of Europe. Use primary and secondary control to bring the frequency back." },
   { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is off. Keep the core cool." },
   { id: "leak", label: "Small break", help: "A pipe breaks, and half of the safety injection is out of service. Bring the plant to cold shutdown." },
   { id: "tube", label: "Tube rupture", help: "A tube breaks in one of the steam generators. Find out which one before radioactive steam gets out." },
@@ -198,6 +204,9 @@ export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
 
 /** Hole of the "Small break" scenario and of the PCC-3 analysis it follows, cm2 [PCSR 14.4]. */
 export const SMALL_BREAK = 20;
+
+/** When the lines fail in the "Grid split" scenario, s. */
+export const SPLIT_TIME = 15 * MINUTE;
 
 /** MW the grid wants `t` seconds after noon. Highest in the evening, lowest in the early morning. */
 export function gridDemand(t: number) {
@@ -329,6 +338,9 @@ export class Plant {
     } else if (scenario === "tube") {
       this.scheduled = { at: 10, run: () => this.breakTube(Math.floor(Math.random() * LOOPS)) };
       this.write("info", "Shift handover: full power. Chemistry reports traces of activity in the steam and keeps an eye on it.");
+    } else if (scenario === "split") {
+      this.scheduled = { at: SPLIT_TIME, run: () => this.splitGrid() };
+      this.write("info", "Shift handover: full power. A storm over Europe has taken out several lines. The grid operator asks for frequency control, and for room to increase the load.");
     } else if (scenario === "xenon") {
       this.reactor.tiltXenon(...XENON_SWING);
       this.setOffsetControl(false);
@@ -660,7 +672,7 @@ export class Plant {
     this.stepCooldown(dt);
     this.dumpValve.step(dt);
     this.reliefValve.step(dt);
-    turbine.stepGovernor(dt, this.steamDrive, cooling.vacuum, this.powerLimit);
+    turbine.stepGovernor(dt, this.steamDrive, cooling.vacuum, this.powerLimit, this.grid.signal);
     const steam = steamFlows(
       sgs.map((sg) => ({ pressure: sg.pressure, valve: sg.steamValve.position, dry: sg.level <= 0.001 })),
       TOTAL_STEAM * turbine.governor,
@@ -712,7 +724,7 @@ export class Plant {
     this.stepInventory(dt, voids);
 
     const turbineSteam = steam.turbineFlow;
-    this.grid.step(dt, this.surplus, this.gridAvailable);
+    this.stepGrid(dt);
     const island = turbine.island;
     turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.grid.frequency);
     if (island && !turbine.island) this.write("error", "House load lost: not enough steam to keep the generator at speed.");
@@ -902,9 +914,33 @@ export class Plant {
     if (!this.offsetInBand) this.outOfBand += dt;
   }
 
+  private stepGrid(dt: number) {
+    const { grid } = this;
+    const event = grid.step(dt, this.time, this.surplus, this.gridAvailable);
+    if (event === "shed") this.write("error", `Frequency below ${grid.frequency.toFixed(1)} Hz: customers are disconnected automatically.`);
+    else if (event === "manual") this.write("warning", "The grid operator disconnects customers by hand to save the frequency.");
+    else if (event === "reconnected") this.write("info", "Frequency steady at 50 Hz: the lines to the rest of Europe are closed again.");
+    else if (event === "collapsed") this.loseGrid(GRID_OUTAGE, true);
+  }
+
+  /** Cuts the region of the plant off from the rest of Europe. */
+  splitGrid() {
+    if (this.grid.split || !this.gridAvailable) return;
+    this.grid.isolate(this.surplus);
+    this.remoteDispatch = false;
+    this.write("error", `GRID SPLIT: your region is cut off from Europe and ${LOST_IMPORT} MW are missing. Give all you can.`);
+  }
+
+  /** @param lost output of the plants elsewhere that fail, MW */
+  loseOtherPlants(lost: number) {
+    if (!this.gridAvailable || this.grid.split) return;
+    this.grid.incident(lost);
+    this.write("warning", `Power plants elsewhere in Europe have failed: ${lost} MW are missing.`);
+  }
+
   private stepControl(dt: number) {
     const { reactor, turbine, control } = this;
-    if (this.remoteDispatch && turbine.breaker) turbine.target = clamp(this.demand / RATED_ELECTRIC);
+    if (this.remoteDispatch && turbine.breaker) turbine.target = Math.min(this.demand / RATED_ELECTRIC, 1 - turbine.reserve);
     this.stepSurveillance(dt);
     if (reactor.scrammed) {
       if (this.rodMode === "auto") this.setRodMode("sequence");
@@ -1058,7 +1094,8 @@ export class Plant {
     } else if (pick < 0.42) {
       this.cooling.ambient = 288 + Math.random() * 14;
       this.write("warning", `Weather change: outside air is now ${Math.round(this.cooling.ambient - 273.15)} °C.`);
-    } else {
+    } else if (pick < 0.52) this.loseOtherPlants(1300 + 100 * Math.floor(Math.random() * 18));
+    else {
       const candidates = this.pumps().filter(({ pump }) => pump.on && pump.running);
       if (!candidates.length) return;
       const { pump, name } = candidates[Math.floor(Math.random() * candidates.length)];
@@ -1114,6 +1151,9 @@ export class Plant {
       offset: 100 * this.reactor.axialOffset,
       xenonOffset: 100 * this.reactor.xenonOffset,
       neutrons: this.reactor.neutrons,
+      deviation: 1000 * this.grid.deviation,
+      primaryControl: this.turbine.primary * RATED_ELECTRIC,
+      secondaryControl: this.turbine.secondary * RATED_ELECTRIC,
     };
   }
 
@@ -1169,8 +1209,8 @@ export class Plant {
 
       cell("TURBINE TRIP", t.tripped, "error", "The turbine shut itself off. Fix the cause, then press Reset trips."),
       cell("PUMP FAULT", this.pumps().some(({ pump }) => pump.fault > 0), "error", "A pump is under repair."),
-      cell("OFF DEMAND", t.breaker && Math.abs(this.surplus) > OFF_DEMAND * RATED_ELECTRIC, "warning", `Output is more than ${Math.round(OFF_DEMAND * RATED_ELECTRIC)} MW away from what the grid asks for. Other plants have to make up for it.`, true),
-      cell("GRID FREQ", this.gridAvailable && Math.abs(this.grid.deviation) > FREQUENCY_RANGE, "warning", `The grid is more than ${FREQUENCY_RANGE * 1000} mHz away from ${GRID_FREQUENCY} Hz, because your output changed faster than other plants could follow.`),
+      cell("OFF DEMAND", t.breaker && !this.grid.split && Math.abs(this.surplus - (t.primary + t.secondary) * RATED_ELECTRIC) > OFF_DEMAND * RATED_ELECTRIC, "warning", `Output is more than ${Math.round(OFF_DEMAND * RATED_ELECTRIC)} MW away from what the grid asks for. Other plants have to make up for it.`, true),
+      cell("GRID FREQ", this.gridAvailable && Math.abs(this.grid.deviation) > FREQUENCY_RANGE, "warning", `The grid is more than ${FREQUENCY_RANGE * 1000} mHz away from ${GRID_FREQUENCY} Hz: ${this.grid.deviation < 0 ? "too little" : "too much"} power for what people use. Primary and secondary control on the Grid tab help.`),
     ];
   }
 

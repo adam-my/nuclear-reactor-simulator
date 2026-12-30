@@ -1,5 +1,6 @@
 import Terms from "@/components/term";
 import { HOUR } from "@/simulation/clock";
+import { REFERENCE_INCIDENT } from "@/simulation/grid";
 import { Plant, STATION_BLACKOUT } from "@/simulation/plant";
 import { Act } from "@/simulation/use-simulation";
 
@@ -41,10 +42,12 @@ export default function Instructor({ plant, act }: { plant: Plant; act: Act }) {
       ],
     },
     {
-      title: "Power and feedwater",
+      title: "Grid and feedwater",
       what: "Without the grid only what the diesel powers keeps running: EDG has to be on.",
       faults: [
         { label: "Grid lost, 8 h", tip: "The grid fails and the switch to house load does not work.", disabled: !plant.gridAvailable, run: (p) => p.loseGrid(STATION_BLACKOUT, false) },
+        { label: "Grid split", tip: "The region around the plant is cut off from Europe and has too little power.", disabled: !plant.gridAvailable || plant.grid.split, run: (p) => p.splitGrid() },
+        { label: "3000 MW lost", tip: "Two of the largest power plants in Europe fail at the same time. The grid is built to survive this. Watch the frequency on the Grid tab.", disabled: !plant.gridAvailable || plant.grid.split, run: (p) => p.loseOtherPlants(REFERENCE_INCIDENT) },
         { label: "Feed pumps fail", tip: "Both main feedwater pumps and EFWP fail for 48 hours. If nothing else helps: feed and bleed.", run: (p) => {
           for (const pump of [...p.feedPumps, p.emergencyFeedPump]) { pump.on = false; pump.fault = FAULT_TIME; }
         } },

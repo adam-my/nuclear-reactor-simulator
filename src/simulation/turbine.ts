@@ -19,6 +19,19 @@ const RUNBACK_SPEED = 0.05; // of rated load per second, when a pump is lost
 /** Load change of the fastest setting, per second. */
 export const FASTEST_RAMP = 0.05;
 
+/**
+ * Primary control: a change of the frequency by 4% would change the load by 100%. Typical French units give 25 MW of 900
+ * and 34 MW of 1300 for 50 mHz [IAEA NP-T-3.23, table 1], which is 3.6% and 3.8%.
+ */
+export const DROOP = 0.04;
+/** Largest share of rated output for primary control. The EPR is built for 800 000 such steps [PCSR 18.2]. */
+export const PRIMARY_RESERVE = 0.025;
+/** The same for secondary control. Both together make 10% [T1391]. French plants set aside 5 to 10% [IAEA NP-T-3.23]. */
+export const SECONDARY_RESERVE = 0.075;
+const SECONDARY_RAMP = 0.01 / 60; // of rated output per second [PCSR 18.2]
+/** No support takes the load below this, the lowest power for frequency control [ARIS, section 10.3]. */
+const LOWEST_SUPPORTED = 0.25;
+
 /** Synchronous reactance, per unit. Assumption: large turbine generators have about 1.8 to 2. */
 const REACTANCE = 1.9;
 /**
@@ -43,6 +56,12 @@ export class Turbine {
   setpoint = 0;
   /** How quickly the load may change, fraction of rated output per second. */
   ramp = 0.05 / 60;
+  /** Whether the turbine changes its load with the grid frequency (primary), and with the signal N (secondary). */
+  primaryControl = false;
+  secondaryControl = false;
+  /** What they add to the setpoint right now, fractions of rated output. */
+  primary = 0;
+  secondary = 0;
   /** Opening of the steam valves, 0..1. */
   governor = 0;
   tripped = false;
@@ -89,13 +108,35 @@ export class Turbine {
   disconnect() {
     if (!this.breaker) return;
     this.breaker = false;
+    this.primary = this.secondary = 0;
     this.island = !this.tripped;
   }
 
   trip() {
     this.tripped = true;
     this.breaker = this.island = false;
-    this.target = this.setpoint = this.governor = 0;
+    this.target = this.setpoint = this.governor = this.primary = this.secondary = 0;
+  }
+
+  /** Load that the controller asks for: programme, plus k x frequency deviation, plus N x reserve [IAEA NP-T-3.23, II-5.1]. */
+  get reference() {
+    return this.setpoint + this.primary + this.secondary;
+  }
+
+  /** Part of the rated output that primary and secondary control may use. */
+  get reserve() {
+    return (this.primaryControl ? PRIMARY_RESERVE : 0) + (this.secondaryControl ? SECONDARY_RESERVE : 0);
+  }
+
+  private stepFrequencyControl(dt: number, signal: number, limit: number) {
+    const deviation = (this.gridFrequency - GRID_FREQUENCY) / GRID_FREQUENCY;
+    const wanted = this.primaryControl ? clamp(-deviation / DROOP, -PRIMARY_RESERVE, PRIMARY_RESERVE) : 0;
+    this.secondary = approach(this.secondary, this.secondaryControl ? signal * SECONDARY_RESERVE : 0, SECONDARY_RAMP * dt);
+    // Never more than the plant can give. Primary control gets the room that is left.
+    const room = Math.max(0, limit - this.setpoint);
+    const depth = Math.max(0, this.setpoint - LOWEST_SUPPORTED);
+    this.secondary = clamp(this.secondary, -depth, room);
+    this.primary = clamp(wanted, -depth - this.secondary, room - this.secondary);
   }
 
   /** Locks the generator to the grid. It starts without load and then ramps up to the target. */
@@ -108,8 +149,9 @@ export class Turbine {
   /**
    * @param drive steam pressure relative to rated  @param vacuum condenser quality, 1 = design
    * @param limit highest load the rest of the plant can support, fraction of rated output
+   * @param signal secondary control signal N, -1..1
    */
-  stepGovernor(dt: number, drive: number, vacuum: number, limit: number) {
+  stepGovernor(dt: number, drive: number, vacuum: number, limit: number, signal: number) {
     if (this.tripped) return;
     /** Valve opening that gives this much power at the shaft. */
     const opening = (shaft: number) => clamp(shaft / ((RATED_ELECTRIC + FRICTION) * vacuum * Math.max(0.2, drive)));
@@ -117,7 +159,8 @@ export class Turbine {
     if (this.breaker) {
       const rate = this.setpoint > limit ? RUNBACK_SPEED : this.ramp;
       this.setpoint = approach(this.setpoint, Math.min(this.target, limit), rate * dt);
-      this.governor = approach(this.governor, opening(this.setpoint * RATED_ELECTRIC + FRICTION), VALVE_SPEED * dt);
+      this.stepFrequencyControl(dt, signal, limit);
+      this.governor = approach(this.governor, opening(this.reference * RATED_ELECTRIC + FRICTION), VALVE_SPEED * dt);
       return;
     }
     // Off the grid, a speed governor throttles the steam to hold just over 1500 rpm,

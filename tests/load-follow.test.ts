@@ -25,7 +25,7 @@ test("the load angle depends on the output, not on the demand", () => {
     p.setLoad(load);
     p.advance(20 * MINUTE);
     near(p.turbine.phase, (Math.asin((load * RATED_ELECTRIC) / PULL_OUT_POWER) * 180) / Math.PI, 0.5, `load angle at ${load}`);
-    near(p.turbine.rpm, 1500, 0.5, "speed");
+    near(p.turbine.rpm, 30 * p.grid.frequency, 0.1, "speed follows the grid");
   }
 });
 
@@ -34,16 +34,19 @@ test("full power through the night, far above the demand, does not disconnect th
   p.advance(18 * HOUR);
   assert.ok(p.surplus > 600, `surplus ${p.surplus} MW`);
   assert.ok(p.turbine.breaker);
-  near(p.grid.frequency, 50, 0.002, "frequency");
+  near(p.grid.frequency, 50, 0.1, "frequency");
 });
 
 test("dropping the plant lowers the grid frequency, and other plants restore it", () => {
   const p = new Plant("power");
+  p.grid.fluctuations = 0;
   p.advance(MINUTE);
+  const before = p.grid.deviation;
   const lost = p.electricPower;
   p.disconnectGrid();
-  p.advance(1);
-  near(p.grid.deviation, -lost / 15000, 0.001, "dip");
+  p.advance(40);
+  // Primary control and self-regulation of 300 GW: 21 000 MW/Hz [UCTE appendix 1]. Secondary control has begun its work.
+  near(p.grid.deviation - before, -lost / 21000, 0.015, "dip");
   p.advance(15 * MINUTE);
   assert.ok(Math.abs(p.grid.deviation) < 0.01, `${p.grid.deviation} Hz after 15 minutes`);
 });

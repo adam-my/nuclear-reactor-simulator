@@ -45,6 +45,10 @@ export function fuzz(batch: number) {
       () => { if (rnd() < 0.2) p.startSafetyInjection(); },
       () => p.resetSafetyInjection(),
       () => p.setRhr(rnd() < 0.5),
+      () => { p.turbine.primaryControl = rnd() < 0.7; },
+      () => { p.turbine.secondaryControl = rnd() < 0.7; },
+      () => { if (rnd() < 0.3) p.splitGrid(); },
+      () => { if (rnd() < 0.3) p.loseOtherPlants(3000 * rnd()); },
       () => p.setIsolated(Math.floor(rnd() * 4), rnd() < 0.5),
     ];
     for (let i = 0; i < 60 && !p.meltdown; i++) {
@@ -58,6 +62,8 @@ export function fuzz(batch: number) {
       assert.ok(p.reactor.rods.flat().every((v) => v >= 0 && v <= 1), where);
       assert.ok(z.pressure > 0 && z.pressure <= 176.01 && p.containment.pressure >= 0.99, where);
       assert.ok(p.reactor.boron >= 0 && p.reactor.boron < 11_200, where);
+      assert.ok(Math.abs(p.grid.deviation) < 2.6 && Math.abs(p.grid.signal) <= 1, `${where} ${p.grid.deviation} Hz`);
+      assert.ok(p.turbine.reference >= -1e-9 && p.turbine.reference <= 1 + 1e-9, `${where} load ${p.turbine.reference}`);
       stateFunctions(p);
       assert.ok(strategy(p).title && guide(p).steps.length, where);
       assert.ok(z.steam >= 0 && z.level >= 0 && z.level <= 1 && z.totalMass > 0, where);

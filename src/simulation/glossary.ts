@@ -28,6 +28,7 @@ const TERMS: Record<string, string> = {
   MWth: "Megawatts of heat (thermal)",
   MWe: "Megawatts of electricity",
   Hz: "Hertz: waves per second",
+  mHz: "Millihertz: thousandths of a hertz",
   rpm: "Revolutions per minute",
   ppm: "Parts per million",
   pcm: "Per cent mille: one thousandth of a percent of reactivity",
@@ -35,7 +36,7 @@ const TERMS: Record<string, string> = {
 
 /** Matches every glossary term in running text, with its number if it has one. */
 export const TERM_PATTERN =
-  /\b((?:RCP|FWV|MSIV|MFWP|CWP|SG)(?:-\d)?|P[1-5]|ACP|SI|MHSI|LHSI|EBS|IRWST|RHR|PSV|CHRS|EFWP|MSB|MSRT|PZR|EDG|RBWMS|AO|Tavg|MWth|MWe|rpm|Hz|ppm|pcm)\b/;
+  /\b((?:RCP|FWV|MSIV|MFWP|CWP|SG)(?:-\d)?|P[1-5]|ACP|SI|MHSI|LHSI|EBS|IRWST|RHR|PSV|CHRS|EFWP|MSB|MSRT|PZR|EDG|RBWMS|AO|Tavg|MWth|MWe|rpm|Hz|mHz|ppm|pcm)\b/;
 
 /** Full name of an acronym such as "RCP-2", or undefined if it is not one. */
 export function fullName(term: string): string | undefined {

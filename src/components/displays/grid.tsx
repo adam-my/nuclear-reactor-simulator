@@ -1,6 +1,9 @@
 import Terms from "@/components/term";
 import { Plant } from "@/simulation/plant";
 import { STABILITY_LIMIT, SYNC_ANGLE, SYNC_RPM } from "@/simulation/turbine";
+import { RATED_ELECTRIC } from "@/simulation/epr";
+import { Act } from "@/simulation/use-simulation";
+import Frequency from "./frequency";
 
 const WIDTH = 540;
 const HEIGHT = 200;
@@ -20,23 +23,30 @@ function wave(frequency: number, lead: number, size: number) {
 
 function phaseStatus({ turbine, gridAvailable }: Plant): [string, string] {
   if (!gridAvailable) return ["No grid", "text-red"];
-  if (turbine.breaker) return ["Locked to grid", "text-lime"];
   if (!turbine.atSpeed) return ["Not at grid speed", "text-white"];
   return turbine.inSync ? ["In phase: sync now", "text-lime"] : ["Out of phase", "text-yellow"];
 }
 
-export default function Grid({ plant }: { plant: Plant }) {
+type Props = { plant: Plant; act: Act; range: number; setRange: (range: number) => void };
+
+export default function Grid({ plant, act, range, setRange }: Props) {
   const { turbine, grid, gridAvailable } = plant;
   const [status, tone] = phaseStatus(plant);
   // A phase only means something between two waves of about the same frequency.
   const comparable = gridAvailable && (turbine.breaker || turbine.atSpeed);
   const phase = Math.round(turbine.phase);
 
+  const signed = (x: number, digits: number) => `${x > 0 ? "+" : ""}${x.toFixed(digits)}`;
+
   const stats: [string, string][] = [
     ["Your output", `${Math.max(0, Math.round(plant.electricPower))} MWe`],
-    ["Surplus", turbine.breaker ? `${plant.surplus > 0.5 ? "+" : ""}${Math.round(plant.surplus)} MWe` : "-"],
+    ...(turbine.breaker ? [
+      ...(grid.split ? [] : [["Surplus", `${signed(Math.round(plant.surplus), 0)} MWe`]]),
+      ["Room for more load", `${Math.round(Math.max(0, 1 - turbine.reference) * RATED_ELECTRIC)} MWe`],
+      ["Secondary signal N", signed(grid.signal, 2)],
+    ] as [string, string][] : []),
     ["Grid frequency", gridAvailable ? `${grid.frequency.toFixed(3)} Hz` : "-"],
-    ["Generator frequency", `${turbine.frequency.toFixed(3)} Hz`],
+    ...(turbine.breaker ? [] : [["Generator frequency", `${turbine.frequency.toFixed(3)} Hz`]] as [string, string][]),
     [turbine.breaker ? "Load angle" : "Phase difference", comparable ? `${phase > 0 ? "+" : ""}${phase}°` : "-"],
     [turbine.breaker ? "Grid can hold up to" : "Sync allowed within", `±${turbine.breaker ? STABILITY_LIMIT : SYNC_ANGLE}°`],
   ];
@@ -44,15 +54,15 @@ export default function Grid({ plant }: { plant: Plant }) {
   return (
     <div className="scrn h-full flex text-white p-4 gap-6">
       <div className="w-72 flex flex-col">
-        <p className="text-sm">Current demand</p>
-        <p className="text-3xl mb-3 text-lime"><Terms>{`${Math.round(plant.demand)} MWe`}</Terms></p>
+        <p className="text-sm">{grid.split ? "Missing in your region" : "Current demand"}</p>
+        <p className={`text-3xl mb-3 ${grid.split ? "text-red" : "text-lime"}`}><Terms>{`${Math.round(grid.split ? grid.missing : plant.demand)} MWe`}</Terms></p>
         {stats.map(([label, value]) => (
           <p key={label} className="flex justify-between text-sm border-b border-dotted border-[#555] py-1">
             <span>{label}</span><span><Terms>{value}</Terms></span>
           </p>
         ))}
       </div>
-      <div className="flex flex-col justify-between">
+      {turbine.breaker ? <Frequency plant={plant} act={act} range={range} setRange={setRange} /> : <div className="flex flex-col justify-between">
         <p className="text-sm flex justify-between"><span>Grid voltage</span><span className={tone}>{status}</span></p>
         <svg width={WIDTH} height={HEIGHT} role="img" aria-label="Voltage waves of the grid and the generator">
           <line x1={0} x2={WIDTH} y1={MIDDLE} y2={MIDDLE} stroke="#555" strokeDasharray="1 2" />
@@ -64,7 +74,7 @@ export default function Grid({ plant }: { plant: Plant }) {
           <span>- - Target (grid)</span>
           <span className="flex items-center gap-1"><span className="w-4 h-1" style={{ backgroundColor: GENERATOR }} /> Generator</span>
         </p>
-      </div>
+      </div>}
     </div>
   );
 }

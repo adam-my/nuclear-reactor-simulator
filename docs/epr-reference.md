@@ -19,6 +19,9 @@ The simulator stays a learning toy: it is not validated against a real plant.
 | PCSR 18.3 | The same report: [18.3 Abnormal operation](https://www.edfenergy.com/media/20656/download) |
 | ONR | Office for Nuclear Regulation, [assessment of the UK EPR human factors](https://www.onr.org.uk/media/15vlqtns/ukepr-hf-onr-gda-ar-11-028-r-rev-0.pdf) |
 | NP-T-3.23 | IAEA Nuclear Energy Series NP-T-3.23, Non-baseload operation in nuclear power plants |
+| UCTE | UCTE Operation Handbook, [appendix 1: Load-frequency control and performance](https://www.entsoe.eu/fileadmin/user_upload/_library/publications/entsoe/Operation_Handbook/Policy_1_Appendix%20_final.pdf), 2004 |
+| LFC 2024 | ENTSO-E, [Load-frequency control annual report 2024](https://eepublicdownloads.entsoe.eu/clean-documents/SOC%20documents/LFC/20260211_ALFC_report_2024_updated.pdf) |
+| Split 2021 | ENTSO-E, [final report on the separation of continental Europe on 8 January 2021](https://eepublicdownloads.entsoe.eu/clean-documents/SOC%20documents/SOC%20Reports/Continental%20Europe%20Synchronous%20Area%20Separation%20on%2008%20January%202021%20-%20Main%20Report_updated.pdf) |
 | IF97 | IAPWS-IF97, saturation line. Densities and enthalpies were generated with CoolProp 8.2.0 (IAPWS-95) |
 
 ARIS and T1391 describe two stages of the design (4590 and 4250 MWth). Powers, temperatures and flows are
@@ -122,6 +125,8 @@ power, and allows 5% of rated power on either side of the reference (NP-T-3.23 g
 | Linear power above 500 W/cm | Turbine load and reactor power come down | PCSR 4.4 describes this second setting without a value: assumption |
 | Linear power above 590 W/cm | Reactor trip | PCSR 4.4, table 1 |
 | Power limitation | Drops whole rod banks when the load is lost, or when a coolant or feedwater pump stops | Partial trip of the US EPR. The power levels, 60% and 55%, are assumptions |
+| Primary frequency control | The turbine valves react to the frequency at once: 44 MW for 50 mHz (droop 4%), at most 2.5% of rated output | Droop of French plants, 3.6 and 3.8%: NP-T-3.23. Steps of 2.5%: PCSR 18.2 |
+| Secondary frequency control | Adds N x 7.5% of rated output, at 1% per minute. The grid operator sends N, from -1 to +1 | NP-T-3.23, annex II-5.1. Both controls together 10%: T1391. Ramp: PCSR 18.2 |
 | House load | When the grid is lost, the generator keeps powering the plant itself | ARIS, section on electrical systems |
 | Reactor trip on slow coolant pumps | Two pumps or more below 90% speed | US EPR has trips on pump speed and on flow in two loops. The value is an assumption |
 
@@ -168,7 +173,7 @@ RBWMS, GCT for MSB, VDA for MSRT, ASG for EFWS and ARE for MFWS.
 The colours, the layout and the switches are the game's own: no picture with enough detail was found. There is one switch per
 function where an EPR has several trains.
 
-Not simulated: grey rods, primary frequency control, and the failure of a control system.
+Not simulated: grey rods, and the failure of a control system.
 
 ## Accidents
 
@@ -250,12 +255,54 @@ synchronous reactance of 1.9 per unit, the generator could deliver up to 2550 MW
 reactance is an assumption: an [MIT problem set](https://www.ocw.mit.edu/courses/6-685-electric-machines-fall-2013/ee954276168ad9682113ab26969c7743_MIT6_685F13_ps09ans.pdf)
 gives 1.8 and 2.0 for a 600 MVA machine. The rotor swings around this angle at a rate set by its inertia.
 
-The difference between output and demand moves the frequency of the grid. Continental Europe is designed so that losing
-3000 MW changes it by at most 0.2 Hz, and to be back to normal in about 15 minutes
-([ENTSO-E](https://consultations.entsoe.eu/system-development/stakeholder-consultation-on-cba-article-156-11/user_uploads/entso-e_all-ce-and-nordic-tsos-results-of-article-156-11--cba_for-consultation.pdf),
-read through search engine extracts). That gives 15 000 MW/Hz, a cautious value: dropping this plant from full power lowers
-the frequency by 0.12 Hz. A lasting surplus has no further effect, because other plants make room for it. The normal range
-of 50 mHz, which lights the GRID FREQ alarm, was entered from memory.
+The grid is one large rotor. Missing power slows it down until the primary control of all other plants makes up for it.
+Secondary control then brings it back to 50 Hz, and slower plants take over from there.
+
+| Quantity | Value | Source |
+| --- | --- | --- |
+| Consumption of continental Europe | 300 GW | UCTE, peak load |
+| Energy in all rotors | 10.7 s of consumption | Split 2021, table 2.4. UCTE: 10 to 12 s |
+| Consumption falls with the frequency | 2% per Hz | Split 2021, table 2.4 |
+| Primary control of all plants | 15 000 MW/Hz, with a lag of 8 s | 3000 MW at 200 mHz within 30 s: UCTE. The lag is an assumption within that |
+| Secondary control | Time constant 5 min | Back to normal within 15 minutes |
+| Secondary reserve behind N | 1000 MW | Between 500 and 1180 MW in France ([RTE](https://www.services-rte.com/files/live/sites/services-rte/files/pdf/MECAPA/2021-04-22%20Accord%20de%20bloc%20RFP%20France.pdf), read through search engine extracts) |
+| Normal range, GRID FREQ alarm | 50 mHz | LFC 2024 |
+| Customers disconnected automatically | 15% each at 49, 48.5 and 48 Hz | UCTE: 10 to 20%, then 10 to 15% |
+| All generators disconnect | 47.5 and 52.5 Hz | UCTE |
+
+The frequency is never quite still. The size of these fluctuations was chosen to match the published standard deviation, and
+their shape, a few sine waves and a step at every full hour, is made up.
+
+| | Simulated | Published |
+| --- | --- | --- |
+| Standard deviation on an ordinary day | 22.7 mHz | 22.1 mHz in 2023, 21.9 mHz in 2024 (LFC 2024) |
+| Time outside 50 mHz | 13 300 minutes per year | 9000 to 15 400 between 2020 and 2024 (LFC 2024) |
+| Loss of 3000 MW: lowest, then steady | -206 mHz, -118 mHz after 30 s | Not more than -800 and -180 mHz (UCTE) |
+| 8 January 2021, north-west: lowest | -303 mHz after 7.5 s | About -260 mHz after about 15 s (Split 2021) |
+| 8 January 2021, north-west: steady | -166 mHz | About -150 mHz (Split 2021) |
+
+The last two rows use what was measured that day: 326 GW, 5900 MW missing, 968 MW of generators that dropped out as well, 3280 MW
+of primary control, 1662 MW of factories switched off and 554 MW through direct current lines. So they check the rotor and the
+balance, not the 15 000 MW/Hz used in the game. The model falls too fast and a little too far, because all plants share one lag.
+
+Dropping this plant from full power lowers the frequency by 0.12 Hz. A lasting surplus has no further effect, because other
+plants make room for it.
+
+On frequency control for half a day around 90% load, the plant moved between 83 and 97%, the coolant stayed within 1.1 K of its
+target, the pressure between 153.3 and 157.0 bar, and the axial offset in its band.
+
+### The Grid split scenario
+
+The region is made up: 20 GW of consumption, 1000 MW/Hz of primary control, 400 MW of secondary reserve, and 800 MW missing
+after its lines are lost. It is small so that one plant can make the difference. The lines can be closed again when the
+frequency has been within 100 mHz of 50 Hz for a minute (100 mHz: Split 2021). After half an hour the grid operator
+disconnects customers by hand (assumption).
+
+| What the operator does | Lines closed after | Customers disconnected |
+| --- | --- | --- |
+| 80% load, both controls on, then full load a minute after the split | 5 min | None |
+| 80% load, both controls on, nothing else | 34 min | 230 MW |
+| Stays at full load, controls off | 36 min | 440 MW |
 
 ## Assumptions
 
@@ -315,7 +362,8 @@ The EPR's batteries last two hours, and its blackout diesels have to be started 
 - The amount of radioactivity is not calculated, only the steam and water released from a leaking steam generator.
 - The generator keeps a constant inner voltage, and the grid a constant voltage. There are no short circuits, so the
   generator never falls out of step.
-- The grid only moves because of this plant: no other plants fail, and consumption never surprises it.
+- The whole grid has one frequency. The control areas have no exchange programmes, and secondary control only looks at the frequency.
+- Every plant in a cut off region shares the same reserve, and all customers disconnected come back at once when the lines close.
 - With the rods on manual, a turbine trip above 50% power trips the reactor.
 
 ## Checks
@@ -328,6 +376,9 @@ with its analytical solution, decay heat with ANS-5.1, and one scenario at three
 For accidents it compares three break sizes and a tube rupture with the safety report (times within 36%), checks that no water disappears,
 that a break without injection melts the core, that feed and bleed works, and plays both accident scenarios to cold shutdown by following
 the guide.
+
+For the grid it checks the rows of the comparison above, the droop and limits of primary control, the ramp of secondary control,
+a day on frequency control, the Grid split scenario with and without help, and load shedding when the plant trips in a cut off region.
 
 For the core it compares a uniform core with diffusion theory (leakage and peak within 1%), the shape at rated power with the
 published range, and the period of a xenon oscillation with 25 to 35 hours. It checks the total rod worth, that the parts of the

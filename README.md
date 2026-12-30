@@ -45,6 +45,12 @@ Press **OPEN BREAKER** at full power. The turbine valves slam shut, two banks of
 
 ![House load after losing the grid at full power](screenshots/house-load.png)
 
+### Hold the grid together
+
+The grid frequency shows from second to second whether Europe makes as much power as it uses. In the **Grid split** scenario a storm is about to cut your region off, and power will be missing. Make room by lowering the load, then switch on **Primary control** and **Secondary control** in the **Grid** tab and watch your plant react to every wobble. When the lines trip, the frequency drops within seconds, and your megawatts decide whether customers lose their power. It is based on 8 January 2021, when Europe split in two for an hour.
+
+![The grid frequency falls after the region is cut off](screenshots/grid-split.png)
+
 ### Tame the xenon swing
 
 In a core more than four metres high, power can swing slowly between the top and the bottom. Where there is little xenon, power goes up, and hours later that same power has made new xenon and drives it away again. In the **Xenon swing** scenario a clumsy load change has set this off. Open the **Core** tab and keep the dot inside the green band by moving bank **P3** a few percent at a time. Do nothing, and the fuel reaches its operating limit within hours. The tab counts the time you spend outside the band. **AO control: Auto** shows how the plant does it.
@@ -89,7 +95,7 @@ In the **Tube rupture** scenario one of 24 000 thin tubes breaks, and radioactiv
 
 ### Play the instructor
 
-Training simulators have a hidden desk from which the instructor breaks things. The **Instructor** tab is yours: three sizes of pipe break, broken tubes, failed safety trains, lost feedwater and a lost grid. Combine them, and find out how much an EPR can take.
+Training simulators have a hidden desk from which the instructor breaks things. The **Instructor** tab is yours: three sizes of pipe break, broken tubes, failed safety trains, lost feedwater, a lost or split grid, and 3000 MW missing in Europe. Combine them, and find out how much an EPR can take.
 
 ### Melt it down
 
@@ -101,7 +107,7 @@ Start at **Full power**, set the rods to **Bank**, turn off **Auto protection**,
 
 ### Let things go wrong
 
-Turn on **Random events** while connected to the grid. Pumps fail, control rods get stuck, the weather changes, the grid occasionally disappears, and once in a while a steam generator tube breaks.
+Turn on **Random events** while connected to the grid. Pumps fail, control rods get stuck, the weather changes, other plants drop out, the grid occasionally disappears, and once in a while a steam generator tube breaks.
 
 ## What is simulated
 
@@ -112,7 +118,8 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 - **Boron** in the primary water, diluted or added by the operator or automatically
 - **Automatic control:** rods that follow the turbine load and keep the power evenly spread, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
 - **Turbine and generator:** speed, grid phase and load angle
-- **Grid:** the frequency dips when a plant this size drops out, until others take over
+- **Grid:** a frequency that never stands still, with the statistics of the European grid, and that dips when a large plant drops out
+- **Frequency control:** primary (k x Δf) and secondary (signal N) control, load shedding, and a region that can be cut off
 - **Accidents:** pipe breaks from 20 to 830 cm² and broken steam generator tubes, compared with the EPR safety report
 - **Safety systems:** four trains of medium and low head injection, accumulators, partial cooldown, residual heat removal, borating system, and a containment with spray
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient

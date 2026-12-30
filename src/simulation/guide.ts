@@ -1,6 +1,7 @@
 import { HOUR } from "./clock";
 import { OFFSET_BAND } from "./control";
-import { COLD_SHUTDOWN, Plant } from "./plant";
+import { FREQUENCY_RANGE } from "./grid";
+import { COLD_SHUTDOWN, Plant, SPLIT_TIME } from "./plant";
 import { REFERENCE_XENON_OFFSET } from "./reactor";
 import { RHR_PRESSURE, RHR_TEMP } from "./safeguards";
 import { SYNC_RPM } from "./turbine";
@@ -12,6 +13,7 @@ export function guide(p: Plant): { title: string; steps: GuideStep[] } {
   if (p.scenario === "xenon") return { title: "Steady the core", steps: xenonSteps(p) };
   if (p.scenario === "leak") return { title: "Small break checklist", steps: leakSteps(p) };
   if (p.scenario === "tube") return { title: "Tube rupture checklist", steps: tubeSteps(p) };
+  if (p.scenario === "split") return { title: "Grid split checklist", steps: splitSteps(p) };
   if (p.scenario === "blackout") return { title: "Blackout checklist", steps: blackoutSteps(p) };
   return { title: "Startup checklist", steps: startupSteps(p) };
 }
@@ -80,6 +82,40 @@ function xenonSteps(p: Plant): GuideStep[] {
       how: "Follow the reference until xenon is back to its normal shape. Small steps, then wait and see.",
       why: "With an even power the xenon evens out too. Tired of it? Switch the axial offset control to Auto and watch how it does the job.",
       done: calm && p.time > 9 * HOUR && Math.abs(p.reactor.xenonOffset - REFERENCE_XENON_OFFSET) < 0.05,
+    },
+  ];
+}
+
+export function splitSteps(p: Plant): GuideStep[] {
+  const { turbine, grid } = p;
+  const online = turbine.breaker;
+  const happened = grid.split || grid.reconnections > 0;
+  const saved = grid.reconnections > 0;
+  const minutes = Math.max(0, Math.ceil((SPLIT_TIME - p.time) / 60));
+  return [
+    {
+      title: "Make room",
+      how: "Set the turbine load to 80%.",
+      why: "A plant at full power can only help when there is too much power, never when there is too little. That is why plants on frequency control run below 100%.",
+      done: happened || (online && turbine.reference < 0.83),
+    },
+    {
+      title: "Switch on frequency control",
+      how: `Open the Grid tab and switch Primary and Secondary on.${happened ? "" : ` The storm arrives in ${minutes} minutes.`}`,
+      why: "Primary control reacts to the frequency within seconds, in every plant at once, without anyone asking. Secondary control follows a signal from the grid operator and brings the frequency back over minutes.",
+      done: turbine.primaryControl && turbine.secondaryControl,
+    },
+    {
+      title: "Save the region",
+      how: happened ? "Raise the turbine load yourself, up to 100%. The lines can be closed again when the frequency is less than 100 mHz away from 50 Hz for a minute." : "Wait for the storm. Use 10x.",
+      why: "In Europe one plant hardly matters. In a small region each of your megawatts counts. Below 49 Hz customers are disconnected automatically, and after half an hour the grid operator has to do it by hand.",
+      done: saved,
+    },
+    {
+      title: "Make room again",
+      how: "Set the load back to 80% and wait for the frequency to settle.",
+      why: "On 8 January 2021 Europe really split in two for an hour. The west lost 6000 MW and fell to 49.74 Hz. Primary control and factories that had agreed to be switched off stopped the fall.",
+      done: saved && online && turbine.setpoint < 0.83 && Math.abs(grid.deviation) < FREQUENCY_RANGE,
     },
   ];
 }

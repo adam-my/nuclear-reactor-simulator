@@ -33,7 +33,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
       <div className="inset-panel !p-2 flex-1 flex flex-col gap-1">
         <div className="flex items-center justify-between">
           <p className="whitespace-nowrap" data-tip="Electric power the turbine should make, in % of the rated output. The steam valves open or close at the chosen rate until it is reached.">
-            Turbine load {turbine.breaker ? `(now ${Math.round(turbine.setpoint * 100)}%)` : ""}
+            Turbine load {turbine.breaker ? `(now ${Math.round(turbine.reference * 100)}%)` : ""}
           </p>
           <div className="flex gap-1 items-center text-sm" data-tip="How much the load may change per minute. The EPR is designed for 5% per minute above half load, 2.5% below, and steps of 10%.">
             <span className="whitespace-nowrap">Rate</span>
@@ -47,7 +47,7 @@ export default function TurbinePanel({ plant, act, sound, setSound }: Props) {
         <div className="flex items-center gap-3">
           <button
             className={`btn narrow whitespace-nowrap ${plant.remoteDispatch ? "selected" : ""}`}
-            data-tip="Let the grid operator set the load, so that output follows demand. Moving the slider takes it back."
+            data-tip="Let the grid operator set the load, so that output follows demand. Keeps room for primary and secondary control if they are on. Moving the slider takes it back."
             onClick={() => act((p) => { p.remoteDispatch = true; })}
           >
             Follow grid
