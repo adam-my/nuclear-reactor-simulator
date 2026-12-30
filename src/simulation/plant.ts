@@ -5,6 +5,7 @@ import {
   BYPASS_CAPACITY, CORE_INLET, CORE_OUTLET, HOT_SIDE_CAPACITY, LOOPS, PRIMARY_FLOW, RATED_ELECTRIC, RATED_THERMAL,
 } from "./epr";
 import { Pump, Valve } from "./fluid";
+import { FREQUENCY_RANGE, GRID_FREQUENCY, PowerGrid } from "./grid";
 import { History } from "./history";
 import { loopMass, Pressurizer } from "./pressurizer";
 import { FUEL_DAMAGE_TEMP, POWER_DEFECT, Reactor, ROD_GROUPS, SAFETY_BANK } from "./reactor";
@@ -12,7 +13,7 @@ import {
   DUMP_TEMP, LOW_LEVEL, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM, TRIP_LEVEL,
 } from "./steam-generator";
 import { steamFlows } from "./steam-header";
-import { OVERSPEED_RPM, PHASE_LIMIT, PHASE_WARNING, SYNC_RPM, Turbine } from "./turbine";
+import { OVERSPEED_RPM, SYNC_RPM, Turbine } from "./turbine";
 import { clamp, sum } from "./util";
 
 const STEP = 0.05; // integration step, s
@@ -52,11 +53,11 @@ const PUMP_LOST_LIMIT = 0.6; // power with a coolant pump out of service
 const FEED_LOST_LIMIT = 0.55; // power with a feedwater pump out of service, below the 60% that one pump can supply
 const LOAD_LOST = 0.4; // surplus of reactor power over turbine load that the bypass should not take for long
 const LIMITATION_PAUSE = 60; // s for the power to settle before the rods are dropped again
+const OFF_DEMAND = 0.1; // of rated output, difference from the demand that lights the alarm
 const AUTO_RODS_FROM = 0.15; // power needed to switch automatic rods on
 const AUTO_RODS_LOST = 0.05;
 
 const ALARM_MESSAGES: Record<string, string> = {
-  "LANG HIGH": "Load angle high: output is far from demand.",
   "SG LEVEL LOW": "Steam generator level low.",
   "STEAM RELIEF": "Steam relief valves open.",
   "COOLANT HOT": "Core outlet temperature high.",
@@ -115,6 +116,7 @@ export class Plant {
   sgs: SteamGenerator[];
   turbine = new Turbine();
   cooling = new CoolingCircuit();
+  grid: PowerGrid;
 
   auxCoolantPump = new Pump(false, 3, 3);
   feedPumps = [new Pump(true), new Pump(true)];
@@ -171,7 +173,7 @@ export class Plant {
     this.sgs = [0, 1, 2, 3].map(() => new SteamGenerator(true));
 
     if (running) {
-      this.turbine.connectAt(RATED_ELECTRIC, this.demand);
+      this.turbine.connectAt(RATED_ELECTRIC);
       this.rodMode = "auto";
       this.boronMode = "auto";
     } else {
@@ -181,6 +183,7 @@ export class Plant {
       this.cooling.condenserTemp = this.cooling.basinTemp = this.cooling.ambient;
     }
 
+    this.grid = new PowerGrid(this.surplus);
     this.pressurizer = new Pressurizer(this.hotLeg, this.coldLeg);
 
     if (scenario === "blackout") {
@@ -222,6 +225,11 @@ export class Plant {
 
   get demand() {
     return gridDemand(this.time);
+  }
+
+  /** Power delivered to the grid minus what it asks for, MW. */
+  get surplus() {
+    return (this.turbine.breaker ? this.electricPower : 0) - this.demand;
   }
 
   get electricPower() {
@@ -424,8 +432,9 @@ export class Plant {
     this.hotLeg -= boilingHeat / HOT_SIDE_CAPACITY;
 
     const turbineSteam = steam.turbineFlow;
+    this.grid.step(dt, this.surplus, this.gridAvailable);
     const island = turbine.island;
-    turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.demand);
+    turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.grid.frequency);
     if (island && !turbine.island) this.write("error", "House load lost: not enough steam to keep the generator at speed.");
     cooling.step(dt, (turbineSteam + this.dumpFlow) * STEAM_ENERGY - turbine.shaftPower);
     this.travel.turbine += (turbineSteam / TOTAL_STEAM) * dt * this.pace;
@@ -556,11 +565,6 @@ export class Plant {
   }
 
   private stepProtection() {
-    const { turbine } = this;
-    if (turbine.breaker && Math.abs(turbine.phase) > PHASE_LIMIT) {
-      turbine.disconnect();
-      this.write("error", `Generator ${Math.round(Math.abs(turbine.phase))}° out of phase: disconnected from the grid.`);
-    }
     // The turbine always protects itself, the reactor protection can be bypassed.
     const turbineCause = this.turbineTripCondition();
     if (turbineCause && this.turbine.rpm > 100) this.tripTurbine(turbineCause);
@@ -648,8 +652,6 @@ export class Plant {
     const t = this.turbine;
     const z = this.pressurizer;
     const online = t.breaker && this.electricPower > 0;
-    // Only a lead can grow until the generator breaks away, a lag stays small.
-    const angleRate = t.breaker && t.phase > 0 ? t.phaseRate : 0;
     const groups = [0, 1, 2].map((b) => r.bankPosition(b));
     const critical = r.neutrons > 0.02 && !r.scrammed;
     const cell = (label: string, on: boolean, state: AlarmState, help: string, steady = false): Alarm => ({
@@ -688,8 +690,8 @@ export class Plant {
 
       cell("TURBINE TRIP", t.tripped, "error", "The turbine shut itself off. Fix the cause, then press Reset trips."),
       cell("PUMP FAULT", this.pumps().some(({ pump }) => pump.fault > 0), "error", "A pump is under repair."),
-      cell("LANG INCR", angleRate > 0.05, "warning", `The load angle is growing: output is pulling ahead of demand. Blinks when ${PHASE_LIMIT}° is less than a minute away.`, (PHASE_LIMIT - t.phase) / angleRate > 60),
-      cell("LANG HIGH", t.breaker && Math.abs(t.phase) > PHASE_WARNING, "error", `The load angle is above ${PHASE_WARNING}°. The generator disconnects at ${PHASE_LIMIT}°. Bring output closer to demand.`),
+      cell("OFF DEMAND", t.breaker && Math.abs(this.surplus) > OFF_DEMAND * RATED_ELECTRIC, "warning", `Output is more than ${Math.round(OFF_DEMAND * RATED_ELECTRIC)} MW away from what the grid asks for. Other plants have to make up for it.`, true),
+      cell("GRID FREQ", this.gridAvailable && Math.abs(this.grid.deviation) > FREQUENCY_RANGE, "warning", `The grid is more than ${FREQUENCY_RANGE * 1000} mHz away from ${GRID_FREQUENCY} Hz, because your output changed faster than other plants could follow.`),
     ];
   }
 

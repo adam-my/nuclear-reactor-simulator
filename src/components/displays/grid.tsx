@@ -1,6 +1,6 @@
 import Terms from "@/components/term";
 import { Plant } from "@/simulation/plant";
-import { GRID_FREQUENCY, PHASE_LIMIT, PHASE_WARNING, SYNC_ANGLE, SYNC_RPM } from "@/simulation/turbine";
+import { STABILITY_LIMIT, SYNC_ANGLE, SYNC_RPM } from "@/simulation/turbine";
 
 const WIDTH = 540;
 const HEIGHT = 200;
@@ -19,15 +19,14 @@ function wave(frequency: number, lead: number, size: number) {
 }
 
 function phaseStatus({ turbine, gridAvailable }: Plant): [string, string] {
-  const error = Math.abs(turbine.phase);
   if (!gridAvailable) return ["No grid", "text-red"];
-  if (turbine.breaker) return error > PHASE_WARNING ? ["Load angle high", "text-red"] : ["Locked to grid", "text-lime"];
+  if (turbine.breaker) return ["Locked to grid", "text-lime"];
   if (!turbine.atSpeed) return ["Not at grid speed", "text-white"];
   return turbine.inSync ? ["In phase: sync now", "text-lime"] : ["Out of phase", "text-yellow"];
 }
 
 export default function Grid({ plant }: { plant: Plant }) {
-  const { turbine, gridAvailable } = plant;
+  const { turbine, grid, gridAvailable } = plant;
   const [status, tone] = phaseStatus(plant);
   // A phase only means something between two waves of about the same frequency.
   const comparable = gridAvailable && (turbine.breaker || turbine.atSpeed);
@@ -35,10 +34,11 @@ export default function Grid({ plant }: { plant: Plant }) {
 
   const stats: [string, string][] = [
     ["Your output", `${Math.max(0, Math.round(plant.electricPower))} MWe`],
-    ["Target frequency", gridAvailable ? `${GRID_FREQUENCY.toFixed(2)} Hz` : "-"],
-    ["Generator frequency", `${turbine.frequency.toFixed(2)} Hz`],
+    ["Surplus", turbine.breaker ? `${plant.surplus > 0.5 ? "+" : ""}${Math.round(plant.surplus)} MWe` : "-"],
+    ["Grid frequency", gridAvailable ? `${grid.frequency.toFixed(3)} Hz` : "-"],
+    ["Generator frequency", `${turbine.frequency.toFixed(3)} Hz`],
     [turbine.breaker ? "Load angle" : "Phase difference", comparable ? `${phase > 0 ? "+" : ""}${phase}°` : "-"],
-    [turbine.breaker ? "Disconnects beyond" : "Sync allowed within", `±${turbine.breaker ? PHASE_LIMIT : SYNC_ANGLE}°`],
+    [turbine.breaker ? "Grid can hold up to" : "Sync allowed within", `±${turbine.breaker ? STABILITY_LIMIT : SYNC_ANGLE}°`],
   ];
 
   return (
@@ -56,7 +56,7 @@ export default function Grid({ plant }: { plant: Plant }) {
         <p className="text-sm flex justify-between"><span>Grid voltage</span><span className={tone}>{status}</span></p>
         <svg width={WIDTH} height={HEIGHT} role="img" aria-label="Voltage waves of the grid and the generator">
           <line x1={0} x2={WIDTH} y1={MIDDLE} y2={MIDDLE} stroke="#555" strokeDasharray="1 2" />
-          <polyline points={wave(GRID_FREQUENCY, 0, gridAvailable ? 1 : 0)} fill="none" stroke={TARGET} strokeWidth={2} strokeDasharray="4 3" />
+          <polyline points={wave(grid.frequency, 0, gridAvailable ? 1 : 0)} fill="none" stroke={TARGET} strokeWidth={2} strokeDasharray="4 3" />
           {/* Voltage grows with speed, so a stopped generator draws a flat line */}
           <polyline points={wave(turbine.frequency, turbine.phase, Math.min(1, turbine.rpm / SYNC_RPM))} fill="none" stroke={GENERATOR} strokeWidth={2} />
         </svg>

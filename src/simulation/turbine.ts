@@ -1,14 +1,11 @@
-import { GENERATOR_POLE_PAIRS, HOUSE_LOAD, RATED_ELECTRIC, RATED_THERMAL, TURBINE_RPM } from "./epr";
+import { GENERATOR_POLE_PAIRS, GENERATOR_RATING, HOUSE_LOAD, RATED_ELECTRIC, RATED_THERMAL, TURBINE_RPM } from "./epr";
+import { GRID_FREQUENCY } from "./grid";
 import { STEAM_ENERGY, TOTAL_STEAM } from "./steam-generator";
 import { approach, clamp } from "./util";
 
 export const SYNC_RPM = TURBINE_RPM;
-/** Grid frequency, Hz. A 4-pole generator makes two waves per turn: 1500 rpm = 50 Hz. */
-export const GRID_FREQUENCY = (SYNC_RPM / 60) * GENERATOR_POLE_PAIRS;
 const SYNC_WINDOW = 6; // rpm
 export const SYNC_ANGLE = 30; // largest phase error at which the breaker may close, degrees
-export const PHASE_WARNING = 20; // degrees
-export const PHASE_LIMIT = 50; // beyond this the generator is disconnected, degrees
 export const OVERSPEED_RPM = 1.1 * SYNC_RPM;
 
 /** Stored at 1500 rpm, MJ. Assumption: 5 s at the generator rating of 1950 MVA [T1391], in the usual range of large turbine generators. */
@@ -22,10 +19,18 @@ const RUNBACK_SPEED = 0.05; // of rated load per second, when a pump is lost
 /** Load change of the fastest setting, per second. */
 export const FASTEST_RAMP = 0.05;
 
-const GRID_STIFFNESS = 1190; // MW of surplus the grid could hold back at 90 degrees
-const SHORTAGE_PULL = 0.25; // other plants cover most of a shortage, so it drags less than a surplus pushes
-const SWING_RATE = 2; // how quickly the phase swings to a new balance, rad/s
-const SWING_DAMPING = 0.5;
+/** Synchronous reactance, per unit. Assumption: large turbine generators have about 1.8 to 2. */
+const REACTANCE = 1.9;
+/**
+ * Most power the grid can draw from the generator, MW, reached at STABILITY_LIMIT. The voltage inside the generator is
+ * held at the value needed at rated output: E = |V + jXI|, with V and I at 1 per unit.
+ */
+const RATED_POWER_FACTOR = RATED_ELECTRIC / GENERATOR_RATING;
+const INNER_VOLTAGE = Math.hypot(1 + REACTANCE * Math.sqrt(1 - RATED_POWER_FACTOR ** 2), REACTANCE * RATED_POWER_FACTOR);
+export const PULL_OUT_POWER = (GENERATOR_RATING * INNER_VOLTAGE) / REACTANCE;
+/** Load angle beyond which the grid cannot hold the generator any more, degrees. */
+export const STABILITY_LIMIT = 90;
+const SWING_DAMPING = 0.5; // of critical, for small load angles. Assumption.
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
 
@@ -49,16 +54,16 @@ export class Turbine {
   shaftPower = 0; // MW
   electricPower = 0; // MW
 
-  /** Lead of the generator's wave over the grid's, degrees. Negative = behind. */
+  /**
+   * Lead of the generator's wave over the grid's, degrees. Negative = behind. Connected to the grid this is the load
+   * angle: the more power the generator delivers, the further its rotor runs ahead.
+   */
   phase = 0;
+  /** Frequency of the grid the generator is or can be connected to, Hz. */
+  gridFrequency = GRID_FREQUENCY;
 
   get frequency() {
     return (this.rpm / 60) * GENERATOR_POLE_PAIRS;
-  }
-
-  /** Degrees per second. */
-  get phaseRate() {
-    return (this.frequency - GRID_FREQUENCY) * 360;
   }
 
   get atSpeed() {
@@ -69,20 +74,15 @@ export class Turbine {
     return this.atSpeed && Math.abs(this.phase) <= SYNC_ANGLE;
   }
 
-  /** Phase at which the grid holds back exactly this much surplus, as a sine. */
-  private pull(demand: number) {
-    const surplus = this.electricPower - demand;
-    return (surplus > 0 ? surplus : surplus * SHORTAGE_PULL) / GRID_STIFFNESS;
-  }
-
-  connectAt(power: number, demand: number) {
+  /** @param power MW */
+  connectAt(power: number) {
     this.breaker = true;
     this.target = this.setpoint = power / RATED_ELECTRIC;
     this.governor = 1;
     this.steamFlow = TOTAL_STEAM * this.target;
     this.rpm = SYNC_RPM;
     this.electricPower = power;
-    this.phase = degrees(Math.asin(clamp(this.pull(demand), -1, 1)));
+    this.phase = degrees(Math.asin(power / PULL_OUT_POWER));
   }
 
   /** Opens the generator breaker. The turbine keeps the plant itself going if it was producing power. */
@@ -128,20 +128,24 @@ export class Turbine {
     this.governor = approach(this.governor, wanted, (wanted < this.governor ? FAST_CLOSING : VALVE_SPEED) * dt);
   }
 
-  /** @param vacuum condenser quality, 1 = design  @param demand power the grid wants, MW */
-  stepRotor(dt: number, steamFlow: number, vacuum: number, demand: number) {
+  /** @param vacuum condenser quality, 1 = design  @param gridFrequency Hz */
+  stepRotor(dt: number, steamFlow: number, vacuum: number, gridFrequency: number) {
+    this.gridFrequency = gridFrequency;
     this.steamFlow = steamFlow;
     this.shaftPower = steamFlow * STEAM_ENERGY * EFFICIENCY * vacuum;
     const speed = this.rpm / SYNC_RPM;
 
     if (this.breaker) {
       this.electricPower = this.shaftPower - FRICTION;
-      // Like a weight on a spring: the grid pulls the rotor back towards its own phase.
-      let slip = 2 * Math.PI * (this.frequency - GRID_FREQUENCY); // rad/s
-      slip += (SWING_RATE ** 2 * (this.pull(demand) - Math.sin((this.phase * Math.PI) / 180))
-        - 2 * SWING_DAMPING * SWING_RATE * slip) * dt;
+      // Swing equation: the grid pulls the rotor back like a spring, towards the angle that fits the power.
+      // The power that flows back and forth while it swings is left out of electricPower.
+      const stiffness = (2 * Math.PI * GRID_FREQUENCY) / (2 * ROTOR_ENERGY); // rad/s2 per MW
+      const swing = Math.sqrt(stiffness * PULL_OUT_POWER); // rad/s for small angles
+      let slip = 2 * Math.PI * (this.frequency - gridFrequency); // rad/s
+      slip += (stiffness * (this.electricPower - PULL_OUT_POWER * Math.sin((this.phase * Math.PI) / 180))
+        - 2 * SWING_DAMPING * swing * slip) * dt;
       this.phase += degrees(slip) * dt;
-      this.rpm = SYNC_RPM + (slip / (2 * Math.PI) / GENERATOR_POLE_PAIRS) * 60;
+      this.rpm = (60 * (gridFrequency + slip / (2 * Math.PI))) / GENERATOR_POLE_PAIRS;
       return;
     }
     if (speed < 0.9) this.island = false;
@@ -149,7 +153,7 @@ export class Turbine {
     const energy = ROTOR_ENERGY * speed * speed
       + (this.shaftPower - this.electricPower - FRICTION * speed * speed * speed - 0.3 * Math.min(1, speed * 20)) * dt;
     this.rpm = SYNC_RPM * Math.sqrt(Math.max(0, energy) / ROTOR_ENERGY);
-    const phase = this.phase + this.phaseRate * dt;
+    const phase = this.phase + (this.frequency - gridFrequency) * 360 * dt;
     this.phase = phase - 360 * Math.round(phase / 360); // -180..180
   }
 }

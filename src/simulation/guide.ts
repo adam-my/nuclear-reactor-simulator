@@ -41,7 +41,7 @@ export function startupSteps(p: Plant): GuideStep[] {
     {
       title: "Meet the demand",
       how: "Raise the turbine load to the demand, or press Follow grid. Set Boron to Auto to make up for xenon.",
-      why: "The turbine takes heat out, so the coolant cools down and the rods withdraw until the reactor makes as much heat again. Producing far more than the demand pushes the generator out of phase, and it disconnects.",
+      why: "The turbine takes heat out, so the coolant cools down and the rods withdraw until the reactor makes as much heat again. Other plants on the grid have to make up for any difference from the demand.",
       done: online && p.electricPower > 0.95 * p.demand,
     },
   ];

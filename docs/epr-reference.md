@@ -94,6 +94,20 @@ The relief valves open at 95 bar, and the reactor trips at 132.2 and 165.7 bar.
 
 Not simulated: grey rods, primary frequency control, and the failure of a control system.
 
+## Generator and grid
+
+The load angle follows from the generator's own output: P = Pmax sin δ. With a rating of 1950 MVA (T1391) and a
+synchronous reactance of 1.9 per unit, the generator could deliver up to 2550 MW, and the angle at rated output is 44°. The
+reactance is an assumption: an [MIT problem set](https://www.ocw.mit.edu/courses/6-685-electric-machines-fall-2013/ee954276168ad9682113ab26969c7743_MIT6_685F13_ps09ans.pdf)
+gives 1.8 and 2.0 for a 600 MVA machine. The rotor swings around this angle at a rate set by its inertia.
+
+The difference between output and demand moves the frequency of the grid. Continental Europe is designed so that losing
+3000 MW changes it by at most 0.2 Hz, and to be back to normal in about 15 minutes
+([ENTSO-E](https://consultations.entsoe.eu/system-development/stakeholder-consultation-on-cba-article-156-11/user_uploads/entso-e_all-ce-and-nordic-tsos-results-of-article-156-11--cba_for-consultation.pdf),
+read through search engine extracts). That gives 15 000 MW/Hz, a cautious value: dropping this plant from full power lowers
+the frequency by 0.12 Hz. A lasting surplus has no further effect, because other plants make room for it. The normal range
+of 50 mHz, which lights the GRID FREQ alarm, was entered from memory.
+
 ## Assumptions
 
 No published EPR value was found for these.
@@ -139,8 +153,9 @@ The EPR's batteries last two hours, and its blackout diesels have to be started 
 - The core is a single point: no axial power shape or xenon oscillations.
 - The pressurizer steam is always saturated, and the density of the loop water does not depend on pressure.
 - No safety injection, no breaks, and no boiling crisis: fuel only overheats when flow is low or water is missing.
-- The load angle depends on the difference between output and national demand. On a real grid it depends on the
-  generator's own output, and a surplus shows up as a higher frequency.
+- The generator keeps a constant inner voltage, and the grid a constant voltage. There are no short circuits, so the
+  generator never falls out of step.
+- The grid only moves because of this plant: no other plants fail, and consumption never surprises it.
 - With the rods on manual, a turbine trip above 50% power trips the reactor.
 
 ## Checks

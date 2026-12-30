@@ -31,7 +31,7 @@ The **Startup** scenario begins with the reactor shut down. The **Guide** tab ch
 
 ### Catch the wave
 
-Before the generator can connect, it has to turn at 1500 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then set the **Turbine load**, or press **Follow grid** to let output follow the demand through the day. Produce far too much and the generator is pushed out of phase and disconnects.
+Before the generator can connect, it has to turn at 1500 rpm and be in phase with the grid. Watch the two waves slide past each other in the **Grid** tab and press **Sync** when they line up. Then set the **Turbine load**, or press **Follow grid** to let output follow the demand through the day. Once connected, the generator runs further ahead of the grid the more power it delivers: 44° at full power.
 
 ![Generator and grid waves lined up](screenshots/grid-sync.png)
 
@@ -41,7 +41,7 @@ A modern plant does not run flat out all the time. With the rods on **Auto**, pi
 
 ### Lose the grid at full power
 
-Press **Drop** at full power. The turbine valves slam shut, the control rods drop part of the way into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. Wait for the waves to line up, press **Sync**, and go back to full power.
+Press **Drop** at full power. The turbine valves slam shut, the control rods drop part of the way into the core, the bypass takes the spare steam, and within a minute the reactor idles at 25% while the generator powers only the plant itself. The **Grid** tab shows the frequency of the European grid dip by a tenth of a hertz. Wait for the waves to line up, press **Sync**, and go back to full power.
 
 ![House load after losing the grid at full power](screenshots/house-load.png)
 
@@ -89,6 +89,7 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 - **Boron** in the primary water, diluted or added by the operator or automatically
 - **Automatic control:** rods that follow the turbine load, load ramps, and a power limitation that keeps the reactor running when the grid, the turbine or a pump is lost
 - **Turbine and generator:** speed, grid phase and load angle
+- **Grid:** the frequency dips when a plant this size drops out, until others take over
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
 - **Protection systems** that trip the reactor or turbine when a limit is crossed
 

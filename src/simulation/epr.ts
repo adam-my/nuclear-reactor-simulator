@@ -38,6 +38,7 @@ export const ROD_SPEED = (75 * 0.01) / 4.2 / 60; // fraction of travel per secon
 // Turbine generator
 export const TURBINE_RPM = 1500; // [T1391]
 export const GENERATOR_POLE_PAIRS = 2; // four poles [ARIS]
+export const GENERATOR_RATING = 1950; // MVA [T1391]
 
 /** Heat needed to turn feedwater into steam, MJ/kg: first warm it up, then boil it. */
 export const FEED_HEATING = liquidEnthalpy(STEAM_TEMP) - liquidEnthalpy(FEEDWATER_TEMP);
