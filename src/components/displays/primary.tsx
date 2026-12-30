@@ -1,8 +1,11 @@
 import Terms from "@/components/term";
 import { PRIMARY_PRESSURE } from "@/simulation/epr";
-import { formatClock, Plant } from "@/simulation/plant";
+import { formatTime } from "@/simulation/clock";
+import { RANGES } from "@/simulation/history";
+import { Plant } from "@/simulation/plant";
 import { levelProgram } from "@/simulation/pressurizer";
 import Chart from "../chart";
+import RangePicker from "../range-picker";
 
 const TANK = { x: 20, y: 24, width: 84, height: 216 };
 const DROPS = [-20, -8, 8, 20];
@@ -34,10 +37,13 @@ function Tank({ plant }: { plant: Plant }) {
   );
 }
 
-export default function Primary({ plant }: { plant: Plant }) {
-  const { pressurizer, reactor, history } = plant;
+type Props = { plant: Plant; range: number; setRange: (range: number) => void };
+
+export default function Primary({ plant, range, setRange }: Props) {
+  const { pressurizer, reactor } = plant;
+  const history = plant.samples(range);
   const xs = history.map((s) => s.t);
-  const shared = { xs, width: 265, height: 210, formatX: (t: number) => formatClock(t).slice(11) };
+  const shared = { xs, width: 265, height: 210, span: RANGES[range].span, formatX: formatTime };
   const percent = (x: number) => (x > 0 ? `${Math.max(1, Math.round(x * 100))}%` : "Off");
 
   const stats: [string, string][] = [
@@ -60,17 +66,22 @@ export default function Primary({ plant }: { plant: Plant }) {
           </p>
         ))}
       </div>
-      <Chart
-        {...shared} title="Primary pressure" unit="bar" min={130} max={180}
-        series={[
-          { label: "Pressure", color: "#d95926", values: history.map((s) => s.pressure) },
-          { label: "Target", color: "#ccc", dashed: true, values: history.map(() => PRIMARY_PRESSURE) },
-        ]}
-      />
-      <Chart
-        {...shared} title="Boron" unit="ppm" min={0} max={2000}
-        series={[{ label: "Boron", color: "#3987e5", values: history.map((s) => s.boron) }]}
-      />
+      <div className="flex flex-col items-center gap-2">
+        <RangePicker range={range} setRange={setRange} />
+        <div className="flex gap-3">
+          <Chart
+            {...shared} title="Primary pressure" unit="bar" min={130} max={180}
+            series={[
+              { label: "Pressure", color: "#d95926", values: history.map((s) => s.pressure) },
+              { label: "Target", color: "#ccc", dashed: true, values: history.map(() => PRIMARY_PRESSURE) },
+            ]}
+          />
+          <Chart
+            {...shared} title="Boron" unit="ppm" min={0} max={2000}
+            series={[{ label: "Boron", color: "#3987e5", values: history.map((s) => s.boron) }]}
+          />
+        </div>
+      </div>
     </div>
   );
 }

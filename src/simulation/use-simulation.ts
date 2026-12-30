@@ -33,7 +33,8 @@ export function useSimulation() {
       const elapsed = Math.min(1, (now - last) / 1000);
       last = now;
       if (speed === 0) return;
-      plant.advance(elapsed * speed);
+      // Give the operator time to react when something goes wrong.
+      if (plant.advanceUntilAlert(elapsed * speed)) setSpeed(1);
       refresh();
     }, TICK);
     return () => clearInterval(timer);

@@ -1,10 +1,12 @@
+import { DAY, formatDuration, HOUR, MINUTE } from "./clock";
 import { CoolingCircuit } from "./cooling";
 import {
   BYPASS_CAPACITY, CORE_INLET, CORE_OUTLET, HOT_SIDE_CAPACITY, LOOPS, PRIMARY_FLOW, RATED_ELECTRIC, RATED_THERMAL,
 } from "./epr";
 import { Pump, Valve } from "./fluid";
+import { History } from "./history";
 import { loopMass, Pressurizer } from "./pressurizer";
-import { FUEL_DAMAGE_TEMP, Reactor, ROD_GROUPS, SAFETY_BANK, SLOW_TIME } from "./reactor";
+import { FUEL_DAMAGE_TEMP, Reactor, ROD_GROUPS, SAFETY_BANK } from "./reactor";
 import {
   DUMP_TEMP, LOW_LEVEL, NOMINAL_STEAM, RELIEF_TEMP, STEAM_ENERGY, SteamGenerator, TOTAL_STEAM, TRIP_LEVEL,
 } from "./steam-generator";
@@ -17,17 +19,24 @@ const NATURAL_CIRCULATION = 0.04; // flow left with every pump stopped
 const AUX_COOLANT_FLOW = 0.08;
 const FEED_PUMP_CAPACITY = 0.6 * TOTAL_STEAM; // kg/s each
 const AUX_FEED_CAPACITY = 0.06 * TOTAL_STEAM; // kg/s
-const REPAIR_TIME = 90;
-const GRID_OUTAGE = 120;
-const HISTORY_LENGTH = 400;
+const REPAIR_TIME = 1.5 * HOUR;
+const STUCK_ROD_TIME = 3 * HOUR;
+const GRID_OUTAGE = 2 * HOUR;
+/** Coping time that utilities ask of new plants [IAEA-TECDOC-1391, section 3.2]. */
+const STATION_BLACKOUT = 8 * HOUR;
+const FIRST_EVENT = 3 * HOUR;
+/** An alarm that comes back within this time is not reported again, so that cycling valves do not flood the log. */
+const QUIET_TIME = 10 * MINUTE;
+/** Pipes are drawn as if at most this much time, s, passed between two frames. Faster dashes seem to run backwards. */
+const MAX_TRAVEL = 0.2;
 
 // Reactor trip on primary pressure, bar. IAEA PCTRAN generic PWR (TCS-68, appendix A.1).
 const HIGH_PRESSURE_TRIP = 165.7;
 const LOW_PRESSURE_TRIP = 132.2;
 
 // Chemical and volume control. Assumptions, no published EPR values found.
-const DILUTION_FLOW = 5; // kg/s of pure water
-const BORATION_FLOW = 1.25; // kg/s of boric acid
+const DILUTION_FLOW = 10; // kg/s of pure water
+const BORATION_FLOW = 2.5; // kg/s of boric acid
 const BORIC_ACID = 7000; // ppm of boron in 4% boric acid
 
 const ALARM_MESSAGES: Record<string, string> = {
@@ -77,9 +86,9 @@ export const SCENARIOS: { id: ScenarioId; label: string; help: string }[] = [
   { id: "blackout", label: "Blackout", help: "The grid fails at full power and the diesel is off. Keep the core cool." },
 ];
 
-/** MW the grid wants at a given plant time. One second is one minute on the plant clock. */
+/** MW the grid wants `t` seconds after noon. Highest in the evening, lowest in the early morning. */
 export function gridDemand(t: number) {
-  return RATED_ELECTRIC * (0.71 + 0.21 * Math.sin((2 * Math.PI * (t - 100)) / 1440) + 0.04 * Math.sin(t / 61));
+  return RATED_ELECTRIC * (0.71 + 0.21 * Math.sin((2 * Math.PI * (t - 100 * MINUTE)) / DAY) + 0.04 * Math.sin(t / (61 * MINUTE)));
 }
 
 export class Plant {
@@ -114,17 +123,21 @@ export class Plant {
   meltdown = false;
 
   log: LogEntry[] = [];
-  history: Sample[] = [];
+  history = new History<Sample>();
+  /** Number of error messages so far. The clock slows down when it goes up. */
+  alerts = 0;
   /** Distance travelled by the fluid in each circuit, used to animate pipes. */
   travel = { primary: [0, 0, 0, 0], steam: [0, 0, 0, 0], feed: [0, 0, 0, 0], turbine: 0, dump: 0, cooling: 0 };
 
   private logId = 0;
   private remainder = 0;
-  private nextSample = 0;
-  private nextEvent = 200;
+  private nextEvent = FIRST_EVENT;
+  private nextAlarmCheck = 0;
+  private pace = 1;
   private scheduledBlackout = -1;
   private acknowledged = new Set<string>();
-  private announced = new Set<string>();
+  /** When each reported alarm was last lit. */
+  private announced = new Map<string, number>();
 
   constructor(public scenario: ScenarioId) {
     const running = scenario !== "standby";
@@ -207,7 +220,7 @@ export class Plant {
 
   switchPump(pump: Pump, name: string, on: boolean) {
     if (on && pump.fault > 0) {
-      this.write("warning", `${name} is under repair (${Math.ceil(pump.fault)} s left).`);
+      this.write("warning", `${name} is under repair (${formatDuration(pump.fault)} left).`);
       return;
     }
     pump.on = on;
@@ -290,12 +303,25 @@ export class Plant {
   }
 
   advance(seconds: number) {
+    this.run(seconds, false);
+  }
+
+  /** Like `advance`, but stops at the first new error message. @returns whether there was one */
+  advanceUntilAlert(seconds: number) {
+    return this.run(seconds, true);
+  }
+
+  private run(seconds: number, stopAtAlert: boolean) {
+    const alerts = this.alerts;
+    this.pace = Math.min(1, MAX_TRAVEL / seconds);
     this.remainder += seconds;
     while (this.remainder >= STEP && !this.meltdown) {
       this.remainder -= STEP;
       this.step(STEP);
+      if (this.time >= this.nextAlarmCheck) this.announceAlarms();
+      if (stopAtAlert && this.alerts > alerts) this.remainder = 0;
     }
-    this.announceAlarms();
+    return this.alerts > alerts;
   }
 
   private step(dt: number) {
@@ -335,9 +361,9 @@ export class Plant {
       sg.feedValve.step(dt);
       sg.steamValve.step(dt);
       sg.step(dt, this.hotLeg, sg.flow * LOOP_FLOW, turbineDraw[i] + dumpDraw[i], sg.feedDemand * share, this.reliefValve.position);
-      this.travel.primary[i] += sg.flow * dt;
-      this.travel.steam[i] += (sg.steamFlow / NOMINAL_STEAM) * dt;
-      this.travel.feed[i] += (sg.feedFlow / NOMINAL_STEAM) * dt;
+      this.travel.primary[i] += sg.flow * dt * this.pace;
+      this.travel.steam[i] += (sg.steamFlow / NOMINAL_STEAM) * dt * this.pace;
+      this.travel.feed[i] += (sg.feedFlow / NOMINAL_STEAM) * dt * this.pace;
     });
 
     const boilingHeat = this.pressurizer.step(dt, {
@@ -352,9 +378,9 @@ export class Plant {
     const turbineSteam = sum(turbineDraw);
     turbine.stepRotor(dt, turbineSteam, cooling.vacuum, this.demand);
     cooling.step(dt, (turbineSteam + this.dumpFlow) * STEAM_ENERGY - turbine.shaftPower);
-    this.travel.turbine += (turbineSteam / TOTAL_STEAM) * dt;
-    this.travel.dump += (this.dumpFlow / TOTAL_STEAM) * dt;
-    this.travel.cooling += cooling.flow * dt;
+    this.travel.turbine += (turbineSteam / TOTAL_STEAM) * dt * this.pace;
+    this.travel.dump += (this.dumpFlow / TOTAL_STEAM) * dt * this.pace;
+    this.travel.cooling += cooling.flow * dt * this.pace;
 
     this.stepProtection();
     this.stepEvents(dt);
@@ -377,14 +403,14 @@ export class Plant {
   private stepBoron(dt: number) {
     if (this.boronMode === "hold" || !this.backupAvailable) return;
     const [flow, target] = this.boronMode === "borate" ? [BORATION_FLOW, BORIC_ACID] : [DILUTION_FLOW, 0];
-    const exchanged = (flow / loopMass(this.hotLeg, this.loopTemp)) * SLOW_TIME * dt;
+    const exchanged = (flow / loopMass(this.hotLeg, this.loopTemp)) * dt;
     this.reactor.boron = clamp(this.reactor.boron + (target - this.reactor.boron) * exchanged, 0, 2500);
   }
 
   private stepElectrical(dt: number) {
     if (this.scheduledBlackout > 0 && this.time >= this.scheduledBlackout) {
       this.scheduledBlackout = -1;
-      this.loseGrid(3000);
+      this.loseGrid(STATION_BLACKOUT);
     }
     if (this.gridFault > 0) {
       this.gridFault -= dt;
@@ -450,12 +476,12 @@ export class Plant {
     if (!this.randomEvents || !this.turbine.breaker) return;
     this.nextEvent -= dt;
     if (this.nextEvent > 0) return;
-    this.nextEvent = 200 + Math.random() * 300;
+    this.nextEvent = (3 + Math.random() * 5) * HOUR;
     const pick = Math.random();
     if (pick < 0.12) this.loseGrid(GRID_OUTAGE);
     else if (pick < 0.3) {
       const bank = Math.floor(Math.random() * SAFETY_BANK);
-      this.reactor.stuck = { bank, rod: Math.floor(Math.random() * 3), time: 180 };
+      this.reactor.stuck = { bank, rod: Math.floor(Math.random() * 3), time: STUCK_ROD_TIME };
       this.write("error", `A control rod in ${ROD_GROUPS[bank]} is stuck.`);
     } else if (pick < 0.42) {
       this.cooling.ambient = 288 + Math.random() * 14;
@@ -471,7 +497,7 @@ export class Plant {
   private breakPump(pump: Pump, name: string) {
     pump.on = false;
     pump.fault = REPAIR_TIME;
-    this.write("error", `${name} failed. Repair crew needs ${REPAIR_TIME} s.`);
+    this.write("error", `${name} failed. Repair crew needs ${formatDuration(REPAIR_TIME)}.`);
   }
 
   private loseGrid(duration: number) {
@@ -491,9 +517,11 @@ export class Plant {
   }
 
   private record() {
-    if (this.time < this.nextSample) return;
-    this.nextSample = this.time + 1;
-    this.history.push({
+    this.history.record(this.time, () => this.sample());
+  }
+
+  private sample(): Sample {
+    return {
       t: this.time,
       thermal: this.reactor.thermalPower,
       electric: Math.max(0, this.electricPower),
@@ -505,8 +533,12 @@ export class Plant {
       xenon: this.reactor.reactivity.xenon,
       pressure: this.pressurizer.pressure,
       boron: this.reactor.boron,
-    });
-    if (this.history.length > HISTORY_LENGTH) this.history.shift();
+    };
+  }
+
+  /** Samples for a chart, ending with the present moment. @param range index in RANGES */
+  samples(range: number): Sample[] {
+    return [...this.history.get(range), this.sample()];
   }
 
   alarms(): Alarm[] {
@@ -567,25 +599,22 @@ export class Plant {
   }
 
   private announceAlarms() {
+    this.nextAlarmCheck = this.time + 1;
     for (const a of this.alarms()) {
       if (a.state === "success" || a.state === "nominal") {
         this.acknowledged.delete(a.label);
-        this.announced.delete(a.label);
-      } else if (!this.announced.has(a.label)) {
-        this.announced.add(a.label);
-        const message = ALARM_MESSAGES[a.label];
-        if (message) this.write(a.state, message);
+        continue;
       }
+      const seen = this.announced.get(a.label);
+      this.announced.set(a.label, this.time);
+      const message = ALARM_MESSAGES[a.label];
+      if (message && (seen === undefined || this.time - seen > QUIET_TIME)) this.write(a.state, message);
     }
   }
 
   private write(level: LogLevel, text: string) {
+    if (level === "error") this.alerts++;
     this.log.push({ id: this.logId++, time: this.time, level, text });
     if (this.log.length > 80) this.log.shift();
   }
-}
-
-/** Plant clock: one simulated second is one minute, starting at noon. */
-export function formatClock(t: number) {
-  return new Date(Date.UTC(2025, 0, 1, 12) + t * 60000).toISOString().slice(0, 16).replace("T", " ");
 }

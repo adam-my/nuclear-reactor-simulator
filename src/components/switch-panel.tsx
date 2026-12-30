@@ -1,3 +1,4 @@
+import { formatDuration } from "@/simulation/clock";
 import { Pump, Valve } from "@/simulation/fluid";
 import { Plant } from "@/simulation/plant";
 import { fullName } from "@/simulation/glossary";
@@ -17,7 +18,7 @@ type Item = {
 /** Lamp shows what the machine really does, the switch what was asked of it. */
 function lamp({ pump, valve, venting }: Item) {
   if (venting !== undefined) return venting ? { color: "lime", text: "Open" } : { color: "black", text: "Closed" };
-  if (pump?.fault) return { color: "red", text: `Under repair, ${Math.ceil(pump.fault)} s left` };
+  if (pump?.fault) return { color: "red", text: `Under repair, ${formatDuration(pump.fault)} left` };
   if (pump?.on && !pump.powered) return { color: "red", text: "No power" };
   const value = pump ? pump.speed : valve.position;
   const wanted = pump ? pump.on : valve.open;

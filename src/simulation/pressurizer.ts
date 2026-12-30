@@ -63,8 +63,9 @@ export type PressurizerInputs = {
 /**
  * Pressurizer: a tank of boiling water with a steam bubble on top, connected to a hot leg.
  *
- * The loops are full, so when their water swells it is pushed in here and squeezes the bubble. The bubble is treated as saturated steam: its density gives the pressure. The water
- * has its own temperature, because water from the hot leg arrives below the boiling point.
+ * The loops are full, so when their water swells it is pushed in here and squeezes the bubble. The bubble is
+ * treated as saturated steam: its density gives the pressure. The water has its own temperature, because water
+ * from the hot leg arrives below the boiling point.
  */
 export class Pressurizer {
   /** Primary pressure, bar. */
@@ -150,15 +151,26 @@ export class Pressurizer {
 
   /** Works out the pressure from the space that is left for the steam. */
   private settle(dt: number, hot: number, cold: number) {
-    const bubble = PRESSURIZER_VOLUME * (1 - this.level) + this.voidMass(hot, cold) / primaryDensity(cold);
-    if (bubble < MIN_BUBBLE || this.steam / bubble > DESIGN_DENSITY || hot > DESIGN_BOILING) {
+    const space = PRESSURIZER_VOLUME * (1 - this.level) + this.voidMass(hot, cold) / primaryDensity(cold);
+    const bubble = Math.max(space, MIN_BUBBLE);
+    const latent = (temp: number) => steamEnthalpy(temp) - liquidEnthalpy(temp);
+    // Steam that has to boil off to fill the bubble at `temp`. The water it came from leaves room for more.
+    const needed = (temp: number) => {
+      const density = steamDensity(temp);
+      return (bubble * density - this.steam) / (1 - density / primaryDensity(cold));
+    };
+    // Heat left over if the hot water cools down to `temp` by boiling, MJ.
+    const surplus = (temp: number) => (hot - temp) * HOT_SIDE_CAPACITY - needed(temp) * latent(temp);
+
+    const squeezed = space < MIN_BUBBLE || this.steam / bubble > DESIGN_DENSITY;
+    if (squeezed || (hot > DESIGN_BOILING && surplus(DESIGN_BOILING) >= 0)) {
       // At the design pressure the safety valves let out whatever does not fit: water if the pressurizer
       // is full, and the steam made by loop water that is above its boiling point.
       this.pressure = PRIMARY_DESIGN_PRESSURE;
       const heat = Math.max(0, hot - DESIGN_BOILING) * HOT_SIDE_CAPACITY;
-      const water = Math.max(0, MIN_BUBBLE - bubble) * liquidDensityFromEnthalpy(this.enthalpy);
-      const steam = this.steam + heat / (steamEnthalpy(DESIGN_BOILING) - liquidEnthalpy(DESIGN_BOILING));
-      const kept = Math.max(bubble, MIN_BUBBLE) * DESIGN_DENSITY;
+      const water = (bubble - space) * liquidDensityFromEnthalpy(this.enthalpy);
+      const steam = this.steam + heat / latent(DESIGN_BOILING);
+      const kept = bubble * DESIGN_DENSITY;
       const refill = water > 0 ? Math.max(0, kept - steam) : 0; // a little water boils to keep the bubble alive
       const lost = water + Math.max(0, steam - kept);
       this.steam = Math.min(steam + refill, kept);
@@ -167,15 +179,23 @@ export class Pressurizer {
       this.safetyFlow += lost / dt;
       return heat;
     }
+
     const temp = steamTempFromDensity(Math.max(this.steam / bubble, steamDensity(STEAM_TABLE_MIN_TEMP)));
     if (temp >= hot) {
       this.pressure = saturationPressure(temp);
       return 0;
     }
-    // The loop water is hotter than the bubble, so it boils until the pressure stops it.
-    const boiled = bubble * steamDensity(hot) - this.steam;
+    // The loop water is hotter than the bubble. It boils, which cools the water and raises the pressure,
+    // until both are at the same boiling point. Found by bisection.
+    let [low, high] = [temp, Math.min(hot, DESIGN_BOILING)];
+    for (let i = 0; i < 30; i++) {
+      const middle = (low + high) / 2;
+      if (surplus(middle) > 0) low = middle;
+      else high = middle;
+    }
+    const boiled = needed(low);
     this.steam += boiled;
-    this.pressure = saturationPressure(hot);
-    return boiled * (steamEnthalpy(hot) - liquidEnthalpy(hot));
+    this.pressure = saturationPressure(low);
+    return boiled * latent(low);
   }
 }

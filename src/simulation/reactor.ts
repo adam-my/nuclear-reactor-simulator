@@ -1,11 +1,6 @@
+import { DAY, HOUR } from "./clock";
 import { MEAN_COOLANT, RATED_THERMAL, ROD_SPEED } from "./epr";
 import { approach, clamp, sum } from "./util";
-
-/**
- * Xenon, iodine, boron and long-term effects take hours in reality. One simulated
- * second counts as a minute on the plant clock for these slow processes.
- */
-export const SLOW_TIME = 60;
 
 export const ROD_GROUPS = ["CR-G1", "CR-G2", "CR-G3", "CR-X"] as const;
 /** Index of the safety bank, which is only used by SCRAM. */
@@ -42,16 +37,25 @@ const EXCESS = -XENON + 4500 * rodCurve(0.3);
 export const FUEL_DAMAGE_TEMP = 1500; // K
 const FUEL_MELT_TEMP = 2800; // K
 
-const I_DECAY = 2.9e-5 * SLOW_TIME;
-const XE_DECAY = 2.1e-5 * SLOW_TIME;
+const I_DECAY = Math.LN2 / (6.57 * HOUR); // 1/s
+const XE_DECAY = Math.LN2 / (9.14 * HOUR); // 1/s
 const XE_BURN = 3.5 * XE_DECAY;
 
-/** Decay heat groups: fraction of rated power and time constant in seconds. */
+/**
+ * Decay heat groups: fraction of rated power and time constant in seconds. Fitted to the U-235 curve of
+ * ANSI/ANS-5.1-1979 after a year at full power, within 5% from a second to two weeks after shutdown.
+ */
 const DECAY_GROUPS = [
-  { fraction: 0.025, tau: 10 },
-  { fraction: 0.02, tau: 100 },
-  { fraction: 0.025, tau: 6000 },
+  { fraction: 0.0131, tau: 3 },
+  { fraction: 0.019, tau: 30 },
+  { fraction: 0.0122, tau: 300 },
+  { fraction: 0.0112, tau: 3e3 },
+  { fraction: 0.0052, tau: 3e4 },
+  { fraction: 0.0024, tau: 3e5 },
+  { fraction: 0.0021, tau: 1e7 },
 ];
+/** How long the core has been shut down at the start of a startup. Leaves 2% of the xenon, which is ignored. */
+const SHUTDOWN_TIME = 3 * DAY;
 const DECAY_TOTAL = sum(DECAY_GROUPS.map((g) => g.fraction));
 
 /** Integral worth: rods bite hardest while their tip is mid-core. 0 = out, 1 = in. */
@@ -95,14 +99,14 @@ export class Reactor {
     this.rods = insertions.map((p) => [p, p, p]);
   }
 
-  /** Put the core in a long-shut-down, xenon-free state at a uniform temperature. */
+  /** Put the core in a xenon-free state at a uniform temperature, `SHUTDOWN_TIME` after running at full power. */
   makeCold(temp: number) {
     this.neutrons = 1e-4;
     this.precursors = 1e-4;
     this.fuelTemp = temp;
     this.iodine = 0;
     this.xenon = 0;
-    this.decay = [0, 0, 0.1];
+    this.decay = DECAY_GROUPS.map((g) => Math.exp(-SHUTDOWN_TIME / g.tau));
   }
 
   get decayPower() {

@@ -1,5 +1,6 @@
 import Terms from "@/components/term";
-import { formatClock, LogEntry } from "@/simulation/plant";
+import { formatClock } from "@/simulation/clock";
+import { LogEntry } from "@/simulation/plant";
 import { useEffect, useRef } from "react";
 
 const COLORS = { info: "text-lime", warning: "text-yellow", error: "text-red" };

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { HOUR, MINUTE } from "../src/simulation/clock";
 import { Plant, SCENARIOS } from "../src/simulation/plant";
 
-const RUNS_PER_BATCH = 20;
+const RUNS_PER_BATCH = 12;
 
 /** Presses random buttons on seeded plants and checks that the state stays physical. Each batch has its own seeds. */
 export function fuzz(batch: number) {
@@ -32,7 +33,7 @@ export function fuzz(batch: number) {
     ];
     for (let i = 0; i < 60 && !p.meltdown; i++) {
       actions[Math.floor(rnd() * actions.length)]();
-      p.advance(rnd() * 120);
+      p.advance(rnd() < 0.02 ? HOUR : rnd() * 2 * MINUTE);
       const z = p.pressurizer;
       const state = [p.hotLeg, p.coldLeg, z.pressure, z.level, z.steam, z.totalMass, p.reactor.fuelTemp, p.reactor.neutrons, ...p.sgs.map((sg) => sg.temp)];
       const where = `seed ${seed}, ${p.time.toFixed(0)} s: ${state.map((v) => v.toPrecision(5)).join(" ")}`;

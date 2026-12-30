@@ -4,7 +4,6 @@ import { CORE_INLET, CORE_OUTLET, NO_LOAD_TEMP, PRIMARY_PRESSURE, RATED_ELECTRIC
 import { startupSteps } from "../src/simulation/guide";
 import { Plant } from "../src/simulation/plant";
 import { loopMass } from "../src/simulation/pressurizer";
-import { SLOW_TIME } from "../src/simulation/reactor";
 import { saturationPressure, saturationTemp } from "../src/simulation/steam-tables";
 
 const near = (actual: number, expected: number, tolerance: number, what: string) =>
@@ -113,6 +112,8 @@ test("a core that loses its water melts, and only after it is uncovered", () => 
   for (const sg of p.sgs) sg.feedValve.open = false;
   while (p.reactor.integrity === 1 && p.time < 4000) p.advance(5);
   assert.ok(p.coreUncovered > 0.9, `uncovered ${p.coreUncovered}`);
+  // High pressure needs steam: over 200 m3 of empty loops at 110 kg/m3 or more.
+  assert.ok(p.pressurizer.pressure > 170 && p.pressurizer.steam > 22_000, `${p.pressurizer.steam} kg of steam`);
   p.advance(2000);
   assert.ok(p.meltdown);
 });
@@ -121,8 +122,8 @@ test("boron dilution follows the exponential law of a mixed tank", () => {
   const p = new Plant("standby");
   p.boronMode = "dilute";
   const mass = loopMass(p.hotLeg, p.coldLeg);
-  p.advance(600);
-  near(p.reactor.boron, 1000 * Math.exp((-5 * SLOW_TIME * 600) / mass), 2, "boron");
+  p.advance(3600);
+  near(p.reactor.boron, 1000 * Math.exp((-10 * 3600) / mass), 2, "boron");
 });
 
 test("the startup guide leads to the grid", () => {

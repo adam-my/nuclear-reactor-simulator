@@ -16,7 +16,7 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: "Make the reactor critical",
-      how: "Withdraw the rods to 62% and wait. Speed the clock up if you like.",
+      how: "Withdraw the rods to 62% and wait. It takes a few minutes, so set the clock to 10x.",
       why: "Rods absorb neutrons. At some point each fission triggers exactly one more: the chain reaction sustains itself. Go slowly, power grows exponentially.",
       done: r.neutrons > 0.01,
     },
@@ -40,7 +40,7 @@ export function startupSteps(p: Plant): GuideStep[] {
     },
     {
       title: "Meet the demand",
-      how: "Open the governor in steps and withdraw rods to keep the steam between 564 K and 573 K. If xenon builds up, press Dilute for a moment.",
+      how: "Open the governor in steps and withdraw rods to keep the steam between 564 K and 573 K. Xenon builds up over the next day: press Dilute to make up for it.",
       why: "The turbine takes heat out, the reactor puts heat in. Steam getting colder means the turbine is taking too much. Producing far more than the demand pushes the generator out of phase, and it disconnects.",
       done: online && p.electricPower > 0.95 * p.demand,
     },

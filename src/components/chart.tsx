@@ -18,7 +18,7 @@ export type ChartProps = {
   min: number;
   max: number;
   /** Width of the visible time window. */
-  span?: number;
+  span: number;
   width?: number;
   height?: number;
   formatX?: (x: number) => string;
@@ -29,7 +29,7 @@ const ROWS = 4;
 const COLUMNS = 6;
 
 export default function Chart({
-  title, unit, xs, series, min, max, span = 400, width = 290, height = 180, formatX = String,
+  title, unit, xs, series, min, max, span, width = 290, height = 180, formatX = String,
 }: ChartProps) {
   const [hover, setHover] = useState<number | null>(null);
   const plotWidth = width - LEFT - 4;

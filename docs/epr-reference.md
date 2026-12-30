@@ -68,14 +68,36 @@ No published EPR value was found for these.
 | Pressurizer safety valves | Open from 174 to 176 bar | Fully open at the design pressure. At 176 bar they are treated as always large enough |
 | Water per steam generator | 80 t at normal level | Passes the EPR requirement of more than 30 minutes without any feedwater, together with a reactor trip at 30% level |
 | Steam relief valves | Open from 95 to 100 bar | Above the no-load pressure |
-| Charging flow for boron changes | 5 kg/s of pure water, 1.25 kg/s of 7000 ppm boric acid | Slow enough to control by hand |
+| Charging flow for boron changes | 10 kg/s of pure water, 2.5 kg/s of 7000 ppm boric acid | About 2 ppm per minute down and 3 ppm per minute up, faster than xenon changes. T1391 gives 7000 ppm for the EPR's extra boration system |
 | Net flow of the level control | Up to 10 kg/s | Order of magnitude of the generic plant |
 | Condenser, cooling tower, rotor inertia, diesel and auxiliary pumps | Scaled from the first version of the simulator | |
+| Pump repair, stuck rod, grid outage | 1.5 h, 3 h, 2 h | Chosen for the game |
 | Reactivity coefficients, rod and boron worth, xenon worth, delayed neutrons | Unchanged from the first version | They need the core design chapter of an EPR safety report |
+
+## Time
+
+Everything runs on one clock in real seconds. The speed buttons run the same model faster, up to 600 times, and do not
+change its results.
+
+| Process | Value | Source |
+| --- | --- | --- |
+| Iodine-135 / xenon-135 half-life | 6.57 h / 9.14 h | Standard nuclear data |
+| Xenon burned by neutrons at full power | 3.5 times the decay rate | From the first version. Sets the peak: 1.8 times normal, 8 hours after a SCRAM |
+| Decay heat | 6.5% at shutdown, 1.2% after 1 h, 0.4% after 1 day | Seven groups fitted to the U-235 curve of ANSI/ANS-5.1-1979 after a year at power |
+| Blackout scenario | 8 h without a grid | Coping time asked of new plants by US utilities (T1391, section 3.2.2.2) |
+
+The ANS-5.1 constants were entered from memory, not copied from the standard. They add up to the 13.18 MeV per fission of
+the standard, and agree with the Way-Wigner formula to about 5% from 8 hours on, and to about 25% before.
+Decay heat from plutonium and actinides is left out.
+
+Without any action, the steam generators run dry two hours into a blackout and the core melts after less than five.
+The EPR's batteries last two hours, and its blackout diesels have to be started by hand within that time (T1391, section
+4.6). The dry-out time depends on the water mass assumed above, so this agreement is not a proof.
 
 ## Known simplifications
 
-- **Two clocks.** Xenon, boron and the grid demand run 60 times faster than pumps, rods and temperatures. A load ramp in % per minute therefore refers to the fast part of the plant, not to the clock on the wall.
+- Steam in the core does not slow the chain reaction down, as it would in a real PWR. If the reactor fails to trip, it
+  therefore keeps making heat for too long, and loses its water too quickly.
 - The core is a single point: no axial power shape or xenon oscillations.
 - The pressurizer steam is always saturated, and the density of the loop water does not depend on pressure.
 - No safety injection, no breaks, and no boiling crisis: fuel only overheats when flow is low or water is missing.
@@ -85,7 +107,9 @@ No published EPR value was found for these.
 
 `npm test` covers the IF97 verification values, the rated steady state, conservation of primary water, pressure
 after a SCRAM, a 10% load step, ramps of 5% and 10% per minute between 60% and 100% (ARIS), the 30 minutes without
-feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions.
+feedwater (ARIS), core uncovery, boron dilution, the startup guide and random operator actions. It also compares xenon
+with its analytical solution, decay heat with ANS-5.1, and one scenario at three clock speeds.
 
 Halving the integration step from 0.05 s to 0.025 s was checked by hand. The lowest pressure after a SCRAM moves by
-0.01 bar, and the meltdown without feedwater and protection by 1 s in 2746 s.
+0.01 bar, and the meltdown in an untouched blackout by 3 s in 4.7 hours. The meltdown without feedwater and protection is
+more sensitive: 1734 s, 1831 s with half the step and 1879 s with a quarter, so its timing is only good to about 10%.

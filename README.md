@@ -49,19 +49,19 @@ Boron in the primary water absorbs neutrons too. Press **Dilute** or **Borate** 
 
 ### Get poisoned by xenon
 
-Run at full power, press **SCRAM**, and speed up the clock. Xenon keeps building up after the shutdown and absorbs neutrons, which makes restarting harder until it decays.
+Run at full power, press **SCRAM**, and set the clock to 600x. Xenon keeps building up for eight hours after the shutdown and absorbs neutrons, which makes restarting harder until it decays. It takes a day to get back to normal.
 
-![Xenon at 154% of normal, three hours after a SCRAM](screenshots/xenon.png)
+![Xenon building up for eight hours after a SCRAM](screenshots/xenon.png)
 
 ### Survive a blackout
 
-In the **Blackout** scenario, the grid fails at full power and the diesel generator is off. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool.
+In the **Blackout** scenario, the grid fails at full power and the diesel generator is off. The chain reaction stops, but decay heat does not. Switch on emergency diesel generators and auxiliary pumps to keep the reactor cool. The steam generators hold enough water for two hours, and the grid stays away for eight.
 
 ![Station blackout: pumps stopped, steam generators venting](screenshots/blackout.png)
 
 ### Melt it down
 
-Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 10x. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, between four and five minutes later, you get to see this:
+Start at **Full power**, turn off **Auto protection**, close all four feedwater valves (**FWV-1** to **FWV-4**) and set the clock to 60x. It drops back to 1x at every new alarm, so speed it up again. The steam generators boil dry, the coolant boils and escapes through the pressurizer safety valves, and once the core has lost its water, half an hour later on the plant clock, you get to see this:
 
 | Fuel damage                                                       | Meltdown                                                   |
 | ----------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -81,7 +81,7 @@ Turn on **Random events** while connected to the grid. Pumps fail, control rods 
 - **Condenser and cooling tower:** a warmer condenser makes the turbine less efficient
 - **Protection systems** that trip the reactor or turbine when a limit is crossed
 
-One second at 1x speed is one minute on the plant clock. Slow processes such as xenon follow that clock, while pumps, rods and temperatures respond in real time so the plant stays playable.
+At 1x everything happens in real time: pumps stop within seconds, a load change takes minutes and xenon takes hours. Speed the clock up to 10x, 60x or 600x for the slow parts. It drops back to 1x when something goes wrong.
 
 [docs/epr-reference.md](docs/epr-reference.md) lists the sources, the assumptions and the known simplifications.
 

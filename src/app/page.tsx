@@ -16,7 +16,8 @@ import StatusMatrix from "@/components/status-matrix";
 import SwitchPanel from "@/components/switch-panel";
 import Tooltip from "@/components/tooltip";
 import TurbinePanel from "@/components/turbine-panel";
-import { formatClock, SCENARIOS } from "@/simulation/plant";
+import { formatClock, formatTime } from "@/simulation/clock";
+import { SCENARIOS } from "@/simulation/plant";
 import { RATED_THERMAL } from "@/simulation/epr";
 import { ROD_GROUPS } from "@/simulation/reactor";
 import { useSimulation } from "@/simulation/use-simulation";
@@ -32,12 +33,13 @@ const DISPLAYS = [
   { label: "Grid", component: Grid },
 ];
 
-const SPEEDS = [0, 1, 2, 5, 10];
+const SPEEDS = [0, 1, 10, 60, 600];
 const TONES = { good: "text-lime", warn: "text-yellow", bad: "text-red" };
 
 export default function Home() {
   const { plant, act, start, speed, setSpeed, sound, setSound } = useSimulation();
   const [display, setDisplay] = useState(0);
+  const [range, setRange] = useState(0);
   const Display = DISPLAYS[display].component;
   const status = plant.statusText;
   const { reactor } = plant;
@@ -56,14 +58,14 @@ export default function Home() {
         </div>
         <h1 className="flex-1 text-center text-3xl">Reactor Control</h1>
         <div className="flex items-center gap-4">
-          <div className="flex">
+          <div className="flex" data-tip="1x is real time. The clock goes back to 1x when something goes wrong.">
             {SPEEDS.map((s) => (
               <button key={s} className={`btn !px-3 ${speed === s ? "selected" : ""}`} onClick={() => setSpeed(s)}>
                 {s === 0 ? "Pause" : `${s}x`}
               </button>
             ))}
           </div>
-          <div className="scrn p-4 w-20 shrink-0 text-center text-lime whitespace-nowrap" data-tip="Plant clock. One second at 1x is one minute here.">{formatClock(plant.time).slice(11)}</div>
+          <div className="scrn p-4 w-24 shrink-0 text-center text-lime whitespace-nowrap" data-tip="Time in the plant">{formatTime(plant.time)}</div>
           <div className="scrn p-4 w-28 text-center text-lime font-bold whitespace-nowrap"><Terms>{`${Math.round(plant.electricPower)} MWe`}</Terms></div>
           <div
             className="scrn p-4 w-32 text-center text-red font-bold whitespace-nowrap"
@@ -98,7 +100,7 @@ export default function Home() {
             <SwitchPanel plant={plant} act={act} />
           </div>
           <div className="mt-4 h-80">
-            <Display plant={plant} />
+            <Display plant={plant} range={range} setRange={setRange} />
           </div>
           <div className="flex mt-4 w-full gap-2">
             {DISPLAYS.map((d, i) => (
